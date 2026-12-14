@@ -75,7 +75,8 @@
 .plugin-manager-store-button.on { border-color: var(--accent); color: var(--accent); }
 
 /* Plugins › Store */
-.plugin-store { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; display: grid; gap: 8px; align-content: start; }
+.plugin-store { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.plugin-store:has(.plugin-store-split) { overflow: hidden; }
 .plugin-store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
 .plugin-store-card { display: grid; gap: 7px; align-content: start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--panel) 60%, transparent); }
 .plugin-store-card-head { display: flex; align-items: center; gap: 6px; }
@@ -124,3 +125,7 @@
 .plugin-store-section { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-faint); margin-top: 4px; }
 .plugin-store-why { margin: 0; font-size: 12px; }
 .plugin-store-file { font-size: 11px; overflow-wrap: anywhere; }
+.plugin-store-split { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px 1fr; border-top: 1px solid var(--border); margin: 0 -12px -10px; }
+.plugin-store-split .plugin-manager-list { max-height: none; }
+.plugin-store-have { color: #2f9e6a; flex: none; }
+.plugin-store-update { display: flex; justify-content: flex-end; padding: 10px 16px 0; }

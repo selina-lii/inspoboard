@@ -49,11 +49,10 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         Some(view) => view.append(&zen)?,
         None => menu.append(&Submenu::with_items(app, "View", true, &[&zen])?)?,
     }
-    // Plugins, after Window: the Plugins window (import, turn on and off, remove) and its store.
+    // Plugins, after Window: the Plugin store (all plugins: install, turn on and off, remove) and import.
     let store = MenuItem::with_id(app, "plugins-store", "Plugin Store…", true, None::<&str>)?;
-    let manage = MenuItem::with_id(app, "plugins-manage", "Manage Plugins…", true, None::<&str>)?;
     let import_plugin = MenuItem::with_id(app, "plugins-import", "Import Plugin…", true, None::<&str>)?;
-    let plugins = Submenu::with_items(app, "Plugins", true, &[&store, &manage, &import_plugin])?;
+    let plugins = Submenu::with_items(app, "Plugins", true, &[&store, &import_plugin])?;
     let items = menu.items()?;
     let window = items.iter().position(|item| matches!(item, MenuItemKind::Submenu(submenu) if submenu.text().is_ok_and(|text| text == "Window")));
     match window {

@@ -1,9 +1,9 @@
-// The Plugins window (SPEC 7.7): the installed plugins, a search, details, turn on or off, remove, and import.
+// The Plugin store window (SPEC 7.7): all plugins (store catalog and installed), details, turn on or off, remove, and import.
 // No network: the user downloads a plugin package (.zip or folder) with the web browser, and imports it from disk.
 // The look is the link bench look: a half-transparent panel.
 
-import { AlertTriangle, Check, ChevronDown, ExternalLink, FolderOpen, LoaderCircle, Power, Search, Store, Trash2, Upload, Wrench, X, XCircle } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Check, ChevronDown, ExternalLink, FolderOpen, LoaderCircle, Power, Trash2, Upload, Wrench, X, XCircle } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { PluginCandidate, PluginCheck, PluginInspection } from "../../io/backend";
 import { t } from "../i18n/i18n";
@@ -103,25 +103,17 @@ function origin(plugin: Plugin): string {
 
 type Importing = { path: string; inspection: PluginInspection; chosen: string; busy: boolean; error: string | null };
 
-export function PluginManager({ startImport, onClose }: { startImport: "zip" | "folder" | "store" | null; onClose(): void }) {
+export function PluginManager({ startImport, startPlugin, onClose }: { startImport: "zip" | "folder" | "store" | null; startPlugin?: string | null; onClose(): void }) {
   const plugins = usePlugins();
   const manager = plugins.manager!;
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  // The plugin page that is open (installed: its settings; not installed: its store page), or null: all plugins.
+  const [selected, setSelected] = useState<string | null>(startPlugin ?? null);
   const [importing, setImporting] = useState<Importing | null>(null);
   const [importMenu, setImportMenu] = useState(false);
-  // The installed plugins, or the store (the same catalog as the store page of the website).
-  const [store, setStore] = useState(startImport === "store");
   // The store plugin that is downloading (Install), or null.
   const [downloading, setDownloading] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const shown = useMemo(() => {
-    const words = query.trim().toLowerCase();
-    return plugins.installed.filter((plugin) => words === "" || [plugin.name, plugin.title, plugin.details?.title ?? "", plugin.description ?? "", plugin.author ?? ""].some((text) => text.toLowerCase().includes(words)));
-  }, [plugins.installed, query]);
-  const current = plugins.installed.find((plugin) => plugin.name === selected) ?? shown[0] ?? null;
 
   const startImporting = useCallback(
     async (kind: "zip" | "folder") => {
@@ -159,11 +151,12 @@ export function PluginManager({ startImport, onClose }: { startImport: "zip" | "
       if (event.key !== "Escape") return;
       event.stopPropagation();
       if (importing !== null) setImporting(null);
+      else if (selected !== null) setSelected(null);
       else onClose();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [importing, onClose]);
+  }, [importing, selected, onClose]);
 
   /** Store › Install: download and check the package, then the usual checks and trust prompt. */
   const installFromStore = async (id: string) => {
@@ -190,7 +183,6 @@ export function PluginManager({ startImport, onClose }: { startImport: "zip" | "
       await plugins.reload();
       setSelected(name);
       setImporting(null);
-      setStore(false);
     } catch (problem) {
       setImporting({ ...importing, busy: false, error: String(problem) });
     }
@@ -221,10 +213,10 @@ export function PluginManager({ startImport, onClose }: { startImport: "zip" | "
   // In a portal: above the Settings dialog (which can open it), whatever the stacking of the workspace.
   return createPortal(
     <div className="plugin-manager-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="plugin-manager" role="dialog" aria-label={t("Plugins")}>
+      <div className="plugin-manager" role="dialog" aria-label={t("Plugin store")}>
         <div className="plugin-manager-head">
-          <span className="plugin-manager-title">{t("Plugins")}</span>
-          <span className="muted plugin-manager-count">{plugins.installed.length}</span>
+          <span className="plugin-manager-title">{t("Plugin store")}</span>
+          <span className="muted plugin-manager-count">{t("{0} installed", String(plugins.installed.length))}</span>
           <span className="spacer" />
           <div className="plugin-manager-import">
             <button onClick={() => setImportMenu((open) => !open)} disabled={importing !== null}>
@@ -237,49 +229,26 @@ export function PluginManager({ startImport, onClose }: { startImport: "zip" | "
               </div>
             )}
           </div>
-          <button className={`plugin-manager-store-button${store ? " on" : ""}`} disabled={importing !== null} onClick={() => setStore((open) => !open)}>
-            <Store size={13} /> {store ? t("Installed") : t("Store")}
-          </button>
           <button className="icon-button small" data-tip={t("Close")} data-tip-end onClick={onClose}>
             <X size={14} />
           </button>
         </div>
         {importing !== null ? (
           <ImportView importing={importing} onChoose={(chosen) => setImporting({ ...importing, chosen })} onCancel={() => setImporting(null)} onInstall={() => void install()} />
-        ) : store ? (
+        ) : (
           <StoreView
             installed={plugins.installed}
             store={manager.store}
             busyId={downloading}
             onInstall={(id) => void installFromStore(id)}
-            onShowInstalled={(name) => {
-              setSelected(name);
-              setStore(false);
-            }}
+            selected={selected}
+            onSelect={setSelected}
+            renderInstalled={(plugin) => (
+              <div className="plugin-manager-detail">
+                <Details plugin={plugin} busy={busy} onToggle={() => void run(() => manager.setEnabled(plugin.name, plugin.enabled === false))} onUninstall={() => void uninstall(plugin)} />
+              </div>
+            )}
           />
-        ) : (
-          <div className="plugin-manager-body">
-            <div className="plugin-manager-list">
-              <label className="plugin-manager-search">
-                <Search size={13} />
-                <input value={query} placeholder={t("Search plugins")} onChange={(event) => setQuery(event.target.value)} />
-              </label>
-              {plugins.installed.length === 0 && <div className="plugin-manager-hint">{t("No plugins yet. Download one with your web browser, then use \"Import plugin\".")}</div>}
-              {shown.map((plugin) => {
-                const Icon = pluginIcon(plugin.details?.icon);
-                return (
-                  <button key={plugin.name} className={`plugin-manager-row${plugin === current ? " selected" : ""}${plugin.enabled === false ? " off" : ""}`} onClick={() => setSelected(plugin.name)}>
-                    <Icon size={15} options={plugins.optionsOf(plugin.name)} />
-                    <span className="plugin-manager-row-title">{plugin.details?.title ?? plugin.title}</span>
-                    {plugin.problem !== null && <XCircle size={12} className="plugin-manager-bad" />}
-                    {plugin.enabled === false && <span className="plugin-manager-badge">{t("Off")}</span>}
-                    <span className="muted">{plugin.version}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="plugin-manager-detail">{current === null ? <div className="plugin-manager-hint">{t("Select a plugin.")}</div> : <Details plugin={current} busy={busy} onToggle={() => void run(() => manager.setEnabled(current.name, current.enabled === false))} onUninstall={() => void uninstall(current)} />}</div>
-          </div>
         )}
         {error !== null && <div className="plugin-error plugin-manager-message">{error}</div>}
         <div className="plugin-manager-foot muted" title={plugins.folder ?? undefined}>
@@ -383,6 +352,7 @@ function Details({ plugin, busy, onToggle, onUninstall }: { plugin: Plugin; busy
           ))}
         </div>
       )}
+      {plugin.problem !== null && <div className="plugin-error">{plugin.problem}</div>}
       <InstalledPrivacy plugin={plugin} />
       {plugin.data === "folders" && <FolderGrants plugin={plugin} />}
       {on && plugin.details !== null && plugin.details.tools.some((tool) => tool.places.includes("panel")) && (

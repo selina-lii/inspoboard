@@ -569,7 +569,7 @@ Dialogs and tool bar popovers (Settings, plugin options such as Read aloud, "Rea
 ### 7.7 Plugins
 
 - A plugin is a separate program. The core app does not compile it and does not include it. The user imports it in the Plugins window (or installs it by hand). The protocol is in `docs/PLUGINS.md`.
-- Plugins window (menu bar: Plugins › Manage Plugins…, or Settings → Plugins → the blocks button). The link bench look. It has:
+- Plugin store window (menu bar: Plugins › Plugin Store…, the store button next to Settings, or Settings → Plugins → the blocks button): one list of all plugins (catalog and installed), always shown; the details of the selected plugin are next to it. The link bench look. It has:
   - At the left, all plugins of the plugins folder, with a search (name, title, description, author). A plugin that is off has the badge "Off".
   - At the right, the selected plugin: its title, version, author, description, web page (it opens in the web browser), what it can do (its capabilities), and where it came from ("Imported from <package> on <date>", with "downloaded with <browser>" if the system marked the package as downloaded; or "Installed by hand"). Its actions (for example "Download pack") and errors.
   - "Turn off" / "Turn on": a plugin that is off does not start, and the app shows none of its buttons and menus (all controls use only the plugins that are on). The plugins folder keeps the list in `.plugins.json`.

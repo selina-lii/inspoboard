@@ -36,7 +36,7 @@ export type PluginsValue = {
   manager: PluginManagerHost | null;
   /** Opens the Plugins window; with a kind, it starts an import at once. */
   /** Opens the Plugins window; "zip" or "folder" starts an import at once; "store" shows the store. */
-  openManager(startImport?: "zip" | "folder" | "store"): void;
+  openManager(startImport?: "zip" | "folder" | "store", plugin?: string): void;
   folder: string | null;
   reload(): Promise<void>;
   chooseFolder(): Promise<void>;
@@ -99,7 +99,7 @@ export function useHiddenOverlay(id: Id): Overlay | undefined {
   return overlay !== undefined && !overlay.shown ? overlay : undefined;
 }
 
-/** A request from the menu bar (Plugins › Manage Plugins…, Import Plugin…): a new nonce opens the window. */
+/** A request from the menu bar (Plugins › Plugin Store…, Import Plugin…): a new nonce opens the window. */
 export type PluginRequest = { kind: "manage" | "import" | "store"; nonce: number };
 
 export function PluginsProvider({ children, request }: { children: ReactNode; request?: PluginRequest }) {
@@ -143,7 +143,7 @@ export function PluginsProvider({ children, request }: { children: ReactNode; re
   const enabledPlugins = useMemo(() => plugins.filter((plugin) => plugin.enabled !== false), [plugins]);
   pluginsRef.current = enabledPlugins;
   /** The Plugins window: open (with an import to start, or null), or closed (null). */
-  const [managerOpen, setManagerOpen] = useState<{ start: "zip" | "folder" | "store" | null } | null>(null);
+  const [managerOpen, setManagerOpen] = useState<{ start: "zip" | "folder" | "store" | null; plugin?: string } | null>(null);
   const lastRequest = useRef(request?.nonce ?? 0);
   useEffect(() => {
     if (request === undefined || request.nonce === lastRequest.current) return;
@@ -408,7 +408,7 @@ export function PluginsProvider({ children, request }: { children: ReactNode; re
       plugins: enabledPlugins,
       installed: plugins,
       manager: rawHost?.manage ?? null,
-      openManager: (startImport) => setManagerOpen({ start: startImport ?? null }),
+      openManager: (startImport, plugin) => setManagerOpen({ start: startImport ?? null, plugin }),
       folder,
       reload,
       chooseFolder: async () => {
@@ -460,7 +460,7 @@ export function PluginsProvider({ children, request }: { children: ReactNode; re
   return (
     <PluginsContext.Provider value={value}>
       {children}
-      {managerOpen !== null && value.manager !== null && <PluginManager startImport={managerOpen.start} onClose={() => setManagerOpen(null)} />}
+      {managerOpen !== null && value.manager !== null && <PluginManager startImport={managerOpen.start} startPlugin={managerOpen.plugin ?? null} onClose={() => setManagerOpen(null)} />}
     </PluginsContext.Provider>
   );
 }

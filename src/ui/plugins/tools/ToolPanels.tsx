@@ -51,6 +51,12 @@ export function useTools(): ToolEntry[] {
   );
 }
 
+/** The plugins with panel tools that cannot start now (for example: folders not allowed yet): the menu still shows them. */
+export function useStoppedToolPlugins(): Plugin[] {
+  const plugins = usePlugins().plugins;
+  return plugins.filter((plugin) => (plugin.protocol ?? 1) >= 2 && plugin.role !== "netgate" && plugin.details === null && (plugin.problem !== null || plugin.error !== null) && plugin.data !== "vault");
+}
+
 /** Shows or hides the panel of a tool (More ⋯). */
 export function toggleToolPanel(plugin: string, tool: string): void {
   window.dispatchEvent(new CustomEvent(TOGGLE_EVENT, { detail: `${plugin}/${tool}` }));

@@ -6,7 +6,7 @@ A plugin is a separate program. The core app does not compile it. The user impor
 
 ## 1. Install
 
-In the app: Plugins › Import Plugin… (menu bar). Choose the downloaded `.zip` file (a release file `inspoboard-<plugin>-<version>-<system>-<processor>.zip`, or a zip of a repository that holds a built plugin) or a folder. The app finds the `plugin.json` tickets in it, shows its checks (the program must be in the package and be a program for this computer), asks if you trust a downloaded package, and installs it into the plugins folder. The app itself never downloads (SPEC P6, 7.7). Plugins › Manage Plugins… turns plugins off and on, and removes them (to the Trash).
+In the app: Plugins › Import Plugin… (menu bar). Choose the downloaded `.zip` file (a release file `inspoboard-<plugin>-<version>-<system>-<processor>.zip`, or a zip of a repository that holds a built plugin) or a folder. The app finds the `plugin.json` tickets in it, shows its checks (the program must be in the package and be a program for this computer), asks if you trust a downloaded package, and installs it into the plugins folder. Plugins › Plugin Store… shows all plugins (the store catalog and the installed ones): it installs, turns plugins off and on, and removes them (to the Trash).
 
 By hand:
 

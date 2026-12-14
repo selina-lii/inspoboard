@@ -11,11 +11,12 @@ import { useWebPages } from "../web/WebPages";
 import { toggleBench } from "./LinkBench";
 import { toggleCompareBench } from "../plugins/compare/CompareBench";
 import { toggleAskBench, useAskPlugin } from "../plugins/ask/AskBench";
-import { toggleToolPanel, useTools } from "../plugins/tools/ToolPanels";
+import { toggleToolPanel, useStoppedToolPlugins, useTools } from "../plugins/tools/ToolPanels";
 import { usePlugins } from "../plugins/pluginsContext";
 import { Archive, RefreshCw, VenetianMask, Wrench } from "lucide-react";
 import { toggleBuzzies } from "../plugins/buzzies/buzzies";
 import { BackupButton, useBackup } from "./BackupButton";
+import { t } from "../i18n/i18n";
 import { ContextMenu, type MenuRequest } from "./ContextMenu";
 import { FOLDED_BUTTONS } from "./zen";
 import { ZenIcon } from "./ZenIcon";
@@ -43,6 +44,8 @@ export function TopBar({ shown, pinned, zen, navigation, path, onNavigate, onSea
   const askPlugin = useAskPlugin() !== null;
   // The tools of protocol 2 plugins: each one opens its panel.
   const tools = useTools();
+  // Plugins whose tools cannot start yet: shown too, they open the plugin in the store (what to do).
+  const stopped = useStoppedToolPlugins();
   const folded = FOLDED_BUTTONS.filter((button) => !pinned(button.id) && (button.id !== "buzzies" || buzzies) && (button.id !== "compareBench" || comparePlugin) && (button.id !== "askBench" || askPlugin));
   const openMore = (element: HTMLElement) => {
     const box = element.getBoundingClientRect();
@@ -74,8 +77,9 @@ export function TopBar({ shown, pinned, zen, navigation, path, onNavigate, onSea
       y: box.bottom + 4,
       entries: [
         ...folded.map((button) => ({ label: labels[button.id]!, icon: icons[button.id], onSelect: run[button.id]! })),
-        ...(tools.length > 0 ? [{ kind: "separator" as const }] : []),
+        ...(tools.length + stopped.length > 0 ? [{ kind: "separator" as const }] : []),
         ...tools.map(({ plugin, tool }) => ({ label: `${tool.title} (${plugin.details?.title ?? plugin.title})`, icon: <Wrench size={14} />, onSelect: () => toggleToolPanel(plugin.name, tool.id) })),
+        ...stopped.map((plugin) => ({ label: t("{0}: set it up…", plugin.title), icon: <Wrench size={14} />, onSelect: () => plugins.openManager("store", plugin.name) })),
         // The open web page: save it again from the web.
         ...(web?.saveAgain != null ? [{ kind: "separator" as const }, { label: "Save the page again from the web", icon: <RefreshCw size={14} />, onSelect: web.saveAgain }] : []),
         { kind: "separator" as const },
