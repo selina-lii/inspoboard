@@ -253,7 +253,7 @@
     ".AppImage": { name: "AppImage", text: "Make it executable, then run it.", rank: 0 },
     ".deb": { name: "Debian package (.deb)", text: "For Debian and Ubuntu.", rank: 1 },
   };
-  const APP_NAME = /^Inspoboard-(.+)-(macos|windows|linux)-(universal|arm64|x64)(\.app\.zip|\.dmg|-setup\.exe|\.msi|\.AppImage|\.deb)$/;
+  const APP_NAME = /^Inspoboard-(.+)-(macos|windows|linux)-(universal|arm64|x64)(\.app\.zip|\.dmg|-setup\.exe|\.msi|\.AppImage|\.deb|\.flatpak)$/;
   const PLUGIN_NAME = /^inspoboard-([a-z]+)-(\d[\w.]*)-(macos|windows|linux)-(universal|arm64|x64)\.zip$/;
 
   /** Releases from GitHub: [{ version, date, apps: [...], plugins: [...] }], the newest first. */

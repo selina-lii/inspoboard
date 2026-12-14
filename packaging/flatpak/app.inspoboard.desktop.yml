@@ -1,0 +1,36 @@
+# Flatpak of Inspoboard (Linux): it brings its own libraries (GNOME runtime: webkit2gtk 4.1, glibc), so it runs also
+# on older systems such as RHEL 8. Build it with `npm run flatpak` (scripts/flatpak.mjs) on a newer Linux, or in the
+# release workflow. The app is the .deb of the Tauri build (inspoboard.deb, put here by the script).
+id: app.inspoboard.desktop
+runtime: org.gnome.Platform
+runtime-version: "47"
+sdk: org.gnome.Sdk
+command: inspoboard
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --share=ipc
+  # Vaults and the plugins folder can be anywhere in the home folder.
+  - --filesystem=home
+  # Plugins (separate programs) download their packs (models, voices). The core app has no network code (SPEC P6).
+  - --share=network
+modules:
+  - name: inspoboard
+    buildsystem: simple
+    sources:
+      - type: file
+        path: inspoboard.deb
+    build-commands:
+      - ar -x inspoboard.deb
+      - tar -xf data.tar.*
+      - install -Dm755 usr/bin/inspoboard /app/bin/inspoboard
+      # The resources (PDFium, the network gate): Tauri finds them in ../lib/Inspoboard next to the program.
+      - mkdir -p /app/lib && cp -r usr/lib/Inspoboard /app/lib/
+      - install -Dm644 usr/share/applications/*.desktop /app/share/applications/app.inspoboard.desktop.desktop
+      - sed -i 's/^Icon=.*/Icon=app.inspoboard.desktop/' /app/share/applications/app.inspoboard.desktop.desktop
+      - |
+        for icon in usr/share/icons/hicolor/*/apps/*.png; do
+          size=$(basename "$(dirname "$(dirname "$icon")")")
+          install -Dm644 "$icon" "/app/share/icons/hicolor/$size/apps/app.inspoboard.desktop.png"
+        done

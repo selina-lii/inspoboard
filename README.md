@@ -93,20 +93,34 @@ Plugins are separate programs. They run on your computer, and each one is instal
 
 `ask your local coding agent`
 
-Inspoboard is a desktop app that you build from this repo: macOS (Apple silicon and Intel) and Windows. The Windows build is made by the release workflow; it is not tested by hand yet.
+Inspoboard is a desktop app that you build from this repo: macOS (Apple silicon and Intel), Windows, and Linux (x64). The Windows and Linux builds are not tested by hand yet. On an older Linux (for example RHEL 8), use the Flatpak below. The sandboxed plugins (protocol 2, the plugin store) run on macOS only for now.
 
-1. Install the tools once: [Node.js](https://nodejs.org) 20 or newer, [Rust](https://rustup.rs), and the Xcode command line tools (`xcode-select --install`).
+1. Install the tools once. `npm install` does not install them:
+   - All systems: [Node.js](https://nodejs.org) 20 or newer and [Rust](https://rustup.rs), which includes `cargo` (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`, then open a new terminal). Without it, `npm run app` stops with "failed to run 'cargo metadata'".
+   - macOS: the Xcode command line tools (`xcode-select --install`).
+   - Linux: the system libraries of the app window, with webkit2gtk 4.1 (Ubuntu 22.04, Debian 12, Fedora 38, RHEL 9 or newer). Ubuntu/Debian: `sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev` (others: [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)).
+   - Windows: [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) ("Desktop development with C++") and WebView2 (in Windows 10 and 11 already).
 2. Get the code and start the app:
 
    ```sh
    git clone https://github.com/selina-lii/inspoboard.git
    cd inspoboard
    npm install
-   npm run app        # builds the app (a few minutes the first time), then opens it
+   npm run app        # builds the app (a few minutes the first time), then opens it (Linux, Windows: starts it)
    ```
 
 3. Choose where your notes live: **New vault…** (any empty folder, for example `~/Documents/My vault`) or **Open vault…** (a folder you made before). Your notes stay in that folder, outside the repo, as plain files, so you can back it up, sync it, or move it. The repo holds only the app.
-4. Keep the app: drag `src-tauri/target/release/bundle/macos/Inspoboard.app` into Applications. Next time, open it like any app. It asks for your vault folder (Vault › Open Vault…, ⌘O).
+4. Keep the app: on macOS, drag `src-tauri/target/release/bundle/macos/Inspoboard.app` into Applications. On Linux and Windows, `npm run release` makes an installable package (AppImage and deb; setup.exe and msi) in `release/<version>/`. Next time, open it like any app. It asks for your vault folder (Vault › Open Vault…, ⌘O).
+
+**Older Linux (RHEL 8 and others without webkit2gtk 4.1):** use the Flatpak. It brings its own libraries. Get `Inspoboard-<version>-linux-x64.flatpak` from a release (the release workflow makes it), or make it on a newer Linux with `npm run flatpak` (needs `flatpak` and `flatpak-builder`). Then, on the older computer:
+
+```sh
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user Inspoboard-<version>-linux-x64.flatpak
+flatpak run app.inspoboard.desktop     # or: Inspoboard in the app menu
+```
+
+The plugin sandbox (protocol 2 plugins, the plugin store) is macOS only for now.
 
 To try it first, open a demo vault: `data/demo-dogs` or `data/demo-story`.
 

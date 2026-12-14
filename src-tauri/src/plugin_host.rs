@@ -157,6 +157,9 @@ pub fn scan(folder: &Path) -> Vec<PluginInfo> {
                         Some("This system has no plugin sandbox yet: protocol 2 plugins run on macOS only.".to_string())
                     } else if !manifest.hosts().is_empty() && gate_folder(folder).is_none() {
                         Some("This plugin goes online through the network gate. Install the \"Network gate\" plugin.".to_string())
+                    } else if manifest.data() == "folders" && manifest.folders.iter().any(|ask| !state.grants.get(&name).is_some_and(|grants| grants.iter().any(|grant| grant.path == ask.path || Path::new(&ask.path).starts_with(&grant.path)))) {
+                        // Without its folders (for example its Python), the sandbox stops the program at once.
+                        Some("Allow the folders that it asks for (below). Until then, the sandbox does not let it start.".to_string())
                     } else {
                         None
                     };

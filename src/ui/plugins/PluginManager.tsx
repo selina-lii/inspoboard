@@ -103,7 +103,7 @@ function origin(plugin: Plugin): string {
 
 type Importing = { path: string; inspection: PluginInspection; chosen: string; busy: boolean; error: string | null };
 
-export function PluginManager({ startImport, onClose }: { startImport: "zip" | "folder" | null; onClose(): void }) {
+export function PluginManager({ startImport, onClose }: { startImport: "zip" | "folder" | "store" | null; onClose(): void }) {
   const plugins = usePlugins();
   const manager = plugins.manager!;
   const [query, setQuery] = useState("");
@@ -111,7 +111,7 @@ export function PluginManager({ startImport, onClose }: { startImport: "zip" | "
   const [importing, setImporting] = useState<Importing | null>(null);
   const [importMenu, setImportMenu] = useState(false);
   // The installed plugins, or the store (the same catalog as the store page of the website).
-  const [store, setStore] = useState(false);
+  const [store, setStore] = useState(startImport === "store");
   // The store plugin that is downloading (Install), or null.
   const [downloading, setDownloading] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -149,7 +149,7 @@ export function PluginManager({ startImport, onClose }: { startImport: "zip" | "
   );
 
   useEffect(() => {
-    if (startImport !== null) void startImporting(startImport);
+    if (startImport === "zip" || startImport === "folder") void startImporting(startImport);
     // Only when the window opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

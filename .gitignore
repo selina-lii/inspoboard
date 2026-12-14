@@ -7,6 +7,10 @@ src-tauri/pdfium/
 .inspoboard/
 # Plugins: built programs and language packs are large. Never commit them.
 plugins/**/target/
+# Rust tools of the repository (tools/plugin-site): their builds.
+tools/**/target/
+# Python plugins (plugins/spikesort-helper): compiled files.
+__pycache__/
 # The math plugin build downloads the official Node program here.
 plugins/*/.cache/
 data/plugins/
@@ -27,3 +31,6 @@ data/sfn/
 
 # The network gate inside the app (scripts/bundle-netgate.mjs).
 src-tauri/bundled-plugins/netgate/
+
+# The .deb that scripts/flatpak.mjs copies here.
+packaging/flatpak/inspoboard.deb

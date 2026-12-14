@@ -39,10 +39,6 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let separator_2 = PredefinedMenuItem::separator(app)?;
     let vault = Submenu::with_items(app, "Vault", true, &[&open, &open_window, &create, &import, &separator, &close, &separator_2, &log])?;
     menu.insert(&vault, 1)?;
-    // Plugins: the Plugins window (import, turn on and off, remove). No network: packages come from disk.
-    let manage = MenuItem::with_id(app, "plugins-manage", "Manage Plugins…", true, None::<&str>)?;
-    let import_plugin = MenuItem::with_id(app, "plugins-import", "Import Plugin…", true, None::<&str>)?;
-    menu.insert(&Submenu::with_items(app, "Plugins", true, &[&manage, &import_plugin])?, 2)?;
     // View: "Zen Mode" below "Enter Full Screen". If the default menu has no View menu, add one.
     let zen = MenuItem::with_id(app, "view-zen", "Zen Mode", true, Some("Ctrl+CmdOrCtrl+Z"))?;
     let view = menu.items()?.into_iter().find_map(|item| match item {
@@ -52,6 +48,17 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     match view {
         Some(view) => view.append(&zen)?,
         None => menu.append(&Submenu::with_items(app, "View", true, &[&zen])?)?,
+    }
+    // Plugins, after Window: the Plugins window (import, turn on and off, remove) and its store.
+    let store = MenuItem::with_id(app, "plugins-store", "Plugin Store…", true, None::<&str>)?;
+    let manage = MenuItem::with_id(app, "plugins-manage", "Manage Plugins…", true, None::<&str>)?;
+    let import_plugin = MenuItem::with_id(app, "plugins-import", "Import Plugin…", true, None::<&str>)?;
+    let plugins = Submenu::with_items(app, "Plugins", true, &[&store, &manage, &import_plugin])?;
+    let items = menu.items()?;
+    let window = items.iter().position(|item| matches!(item, MenuItemKind::Submenu(submenu) if submenu.text().is_ok_and(|text| text == "Window")));
+    match window {
+        Some(at) => menu.insert(&plugins, at + 1)?,
+        None => menu.append(&plugins)?,
     }
     Ok(menu)
 }

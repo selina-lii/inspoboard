@@ -35,7 +35,8 @@ export type PluginsValue = {
   /** Import, turn on and off, remove (null: no Plugins window, for example in tests). */
   manager: PluginManagerHost | null;
   /** Opens the Plugins window; with a kind, it starts an import at once. */
-  openManager(startImport?: "zip" | "folder"): void;
+  /** Opens the Plugins window; "zip" or "folder" starts an import at once; "store" shows the store. */
+  openManager(startImport?: "zip" | "folder" | "store"): void;
   folder: string | null;
   reload(): Promise<void>;
   chooseFolder(): Promise<void>;
@@ -99,7 +100,7 @@ export function useHiddenOverlay(id: Id): Overlay | undefined {
 }
 
 /** A request from the menu bar (Plugins › Manage Plugins…, Import Plugin…): a new nonce opens the window. */
-export type PluginRequest = { kind: "manage" | "import"; nonce: number };
+export type PluginRequest = { kind: "manage" | "import" | "store"; nonce: number };
 
 export function PluginsProvider({ children, request }: { children: ReactNode; request?: PluginRequest }) {
   const session = useSession();
@@ -142,12 +143,12 @@ export function PluginsProvider({ children, request }: { children: ReactNode; re
   const enabledPlugins = useMemo(() => plugins.filter((plugin) => plugin.enabled !== false), [plugins]);
   pluginsRef.current = enabledPlugins;
   /** The Plugins window: open (with an import to start, or null), or closed (null). */
-  const [managerOpen, setManagerOpen] = useState<{ start: "zip" | "folder" | null } | null>(null);
+  const [managerOpen, setManagerOpen] = useState<{ start: "zip" | "folder" | "store" | null } | null>(null);
   const lastRequest = useRef(request?.nonce ?? 0);
   useEffect(() => {
     if (request === undefined || request.nonce === lastRequest.current) return;
     lastRequest.current = request.nonce;
-    setManagerOpen({ start: request.kind === "import" ? "zip" : null });
+    setManagerOpen({ start: request.kind === "import" ? "zip" : request.kind === "store" ? "store" : null });
   }, [request]);
   const [folder, setFolder] = useState<string | null>(null);
   const [job, setJob] = useState<PluginJob | null>(null);

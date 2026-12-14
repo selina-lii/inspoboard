@@ -13,6 +13,7 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json",
     "tauri": "tauri",
     "app": "node scripts/app.mjs",
+    "flatpak": "node scripts/flatpak.mjs",
     "plugins": "node scripts/plugins.mjs",
     "plugins:dev-install": "node scripts/plugins.mjs --dev",
     "plugin-site": "cargo run --release --quiet --manifest-path tools/plugin-site/Cargo.toml --",

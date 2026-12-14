@@ -148,7 +148,7 @@ export function App({ backend, plugins }: Props) {
       if (id === "vault-close") void closeCurrent().then(() => setPicker({ kind: "choose" }));
       if (id === "view-zen") setZenRequest((count) => count + 1);
       if (id === "vault-import") setImportRequest((count) => count + 1);
-      if (id === "plugins-manage" || id === "plugins-import") setPluginRequest((current) => ({ kind: id === "plugins-import" ? "import" : "manage", nonce: current.nonce + 1 }));
+      if (id === "plugins-manage" || id === "plugins-import" || id === "plugins-store") setPluginRequest((current) => ({ kind: id === "plugins-import" ? "import" : id === "plugins-store" ? "store" : "manage", nonce: current.nonce + 1 }));
       if (id === "vault-log") void backend.logPath().then((path) => (path === null ? undefined : backend.revealFile(path)));
     });
     return () => void stop.then((unlisten) => unlisten());

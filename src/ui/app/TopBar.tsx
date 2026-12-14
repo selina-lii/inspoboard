@@ -1,7 +1,7 @@
 // The top bar of the workspace: navigation, the folded buttons (More ⋯), undo and redo, save state, the path, and
 // settings. See docs/SPEC.md section 7 (top bar). Workspace.tsx shows it.
 
-import { ArrowLeft, ArrowRight, ArrowUp, Link2, Check, Ellipsis, Columns2, Dot, MessageCircleQuestion, History, ListChecks, LoaderCircle, Lock, Redo2, Settings, Trash2, TriangleAlert, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUp, Link2, Check, Ellipsis, Columns2, Dot, MessageCircleQuestion, History, ListChecks, LoaderCircle, Lock, Redo2, Settings, Store, Trash2, TriangleAlert, Undo2 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { renameItem } from "../../core/actions";
 import type { Id } from "../../core/types";
@@ -37,7 +37,8 @@ export function TopBar({ shown, pinned, zen, navigation, path, onNavigate, onSea
   // The folded buttons: in the top bar if pinned (Settings › Top bar; in zen mode: the zen buttons), else in "More".
   const { buzzies, buzzStyle } = useSessionState().settings;
   // The compare bench: only with a compare plugin (lab).
-  const comparePlugin = usePlugins().plugins.some((plugin) => plugin.details !== null && plugin.capabilities.includes("compare-text"));
+  const plugins = usePlugins();
+  const comparePlugin = plugins.plugins.some((plugin) => plugin.details !== null && plugin.capabilities.includes("compare-text"));
   // Ask the vault: only with an ask plugin (lab).
   const askPlugin = useAskPlugin() !== null;
   // The tools of protocol 2 plugins: each one opens its panel.
@@ -173,6 +174,10 @@ export function TopBar({ shown, pinned, zen, navigation, path, onNavigate, onSea
         <Ellipsis size={16} />
       </button>)}
       {more !== null && <ContextMenu request={more} onClose={() => ((moreClosed.current = performance.now()), setMore(null))} />}
+      {plugins.available && (
+      <button className="icon-button" data-tip="Plugin store" onClick={() => plugins.openManager("store")}>
+        <Store size={16} />
+      </button>)}
       {shown("settings") && (
       <button className="icon-button" data-tip="Settings" onClick={() => onSettings()}>
         <Settings size={16} />
