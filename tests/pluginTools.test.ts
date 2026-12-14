@@ -3,7 +3,8 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { readDetails, readToolOutput, readTools } from "../src/io/plugins";
-import { compareVersions, STORE } from "../src/ui/plugins/PluginStore";
+import { STORE } from "../src/ui/plugins/PluginStore";
+import { compareVersions } from "../src/ui/plugins/pluginList";
 
 describe("protocol 2 tools", () => {
   it("reads tools and drops bad inputs", () => {

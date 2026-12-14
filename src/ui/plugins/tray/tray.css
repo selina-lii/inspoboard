@@ -4,12 +4,12 @@
 .sorting-tray { position: absolute; left: 56px; bottom: 15px; z-index: 40; font-size: 13px; color: var(--text); }
 .sorting-tray.folded {
   width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--border); padding: 0;
-  background: color-mix(in srgb, var(--panel) 90%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--bg-panel) 90%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   color: var(--accent); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28); display: grid; place-items: center; cursor: pointer;
 }
 .sorting-tray-badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
 .sorting-tray.open {
-  width: min(340px, calc(100vw - 24px)); background: color-mix(in srgb, var(--panel) 90%, transparent);
+  width: min(340px, calc(100vw - 24px)); background: color-mix(in srgb, var(--bg-panel) 90%, transparent);
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border: 1px solid var(--border); border-radius: 12px;
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.32); overflow: hidden;
 }
@@ -48,7 +48,7 @@
 .sorting-tray.open .icon-button { color: var(--text-muted); }
 .sorting-tray.open .icon-button:hover:not(:disabled) { color: var(--text); }
 /* New in the sources since the last visit: a dot on the folded tray, and a line with "Pull new". */
-.sorting-tray-new-dot { position: absolute; bottom: 2px; right: 2px; width: 10px; height: 10px; border-radius: 50%; background: #ffd60a; box-shadow: 0 0 0 2px var(--panel); }
+.sorting-tray-new-dot { position: absolute; bottom: 2px; right: 2px; width: 10px; height: 10px; border-radius: 50%; background: #ffd60a; box-shadow: 0 0 0 2px var(--bg-panel); }
 .sorting-tray-new { display: flex; align-items: center; gap: 8px; }
 .sorting-tray-new .sorting-tray-thrown-head { flex: 1; min-width: 0; color: var(--text); }
 .sorting-tray-new .sorting-tray-thrown-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

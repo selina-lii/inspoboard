@@ -120,7 +120,7 @@ flatpak install --user Inspoboard-<version>-linux-x64.flatpak
 flatpak run app.inspoboard.desktop     # or: Inspoboard in the app menu
 ```
 
-The plugin sandbox (protocol 2 plugins, the plugin store) is macOS only for now.
+The plugin sandbox is macOS only for now. On Linux and Windows, plugins run without it, as programs of yours (the plugin details say so).
 
 To try it first, open a demo vault: `data/demo-dogs` or `data/demo-story`.
 

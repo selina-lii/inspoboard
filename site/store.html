@@ -162,8 +162,10 @@
         el("div", { class: "fact" }, el("h3", {}, "Where it goes online"), plugin.role === "netgate" ? el("p", {}, "It sends the web requests of the sandboxed plugins, after the app checks each address. It cannot read your files.") : hosts.length === 0 ? el("p", {}, el("b", {}, "Nowhere"), ". It works offline.") : el("p", {}, hosts.map((host, at) => [at > 0 ? ", " : "", el("code", {}, host === "*" ? "any site" : host)]), ". ", plugin.network.why || "")),
         el("div", { class: "fact" }, el("h3", {}, "How it runs"), el("p", {}, plugin.sandbox ? "In the plugin sandbox: no files outside its folder, no other programs, and network only through the app's checks." : "As a program of yours (protocol 1). The app sends it only the texts of its tasks."), el("p", { style: "margin-top:6px;color:var(--faint);font-size:13px" }, `Systems: ${plugin.platforms.map((name) => ({ macos: "macOS", windows: "Windows", linux: "Linux" })[name] || name).join(", ")}`)),
       ),
-      el("a", { class: "get", href: plugin.download, target: "_blank", rel: "noopener" }, "Download from the releases"),
-      el("p", { class: "steps" }, `Download inspoboard-${plugin.id}-${plugin.version}-<system>.zip, then in the app: Plugins › Import plugin › From a .zip file.`, online(plugin) && plugin.sandbox ? " It also needs the Network gate plugin." : ""),
+      plugin.local
+        ? el("p", { class: "steps" }, `No download: it needs your own setup. Build it on your computer: npm run plugins -- ${plugin.id} --install <plugins folder> (see its README).`)
+        : el("a", { class: "get", href: plugin.download, target: "_blank", rel: "noopener" }, "Download from the releases"),
+      plugin.local ? "" : el("p", { class: "steps" }, `Download inspoboard-${plugin.id}-${plugin.version}-<system>.zip, then in the app: Plugins › Import plugin › From a .zip file.`, online(plugin) && plugin.sandbox ? " It also needs the Network gate plugin." : ""),
       el("p", {}, el("a", { href: plugin.homepage, target: "_blank", rel: "noopener" }, "Source code and README")),
     ));
     window.scrollTo(0, 0);

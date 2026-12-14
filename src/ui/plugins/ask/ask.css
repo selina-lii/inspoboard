@@ -2,7 +2,7 @@
 .ask-bench { position: fixed; z-index: 900; font-size: 13px; color: var(--text); }
 .ask-bench.folded .ask-bench-pet {
   width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--panel) 50%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  background: transparent; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   color: var(--accent); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
   display: grid; place-items: center; cursor: grab;
 }
@@ -12,7 +12,7 @@
 .ask-bench.open {
   /* Half transparent: the view behind shows through (blurred, so the text of the bench stays readable). */
   width: min(460px, calc(100vw - 16px)); max-height: min(78vh, 720px); display: flex; flex-direction: column;
-  background: color-mix(in srgb, var(--panel) 50%, transparent);
+  background: transparent;
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border: 1px solid var(--border); border-radius: 12px;
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.32); overflow: hidden;
 }

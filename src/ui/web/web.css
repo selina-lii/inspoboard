@@ -141,7 +141,7 @@
 .reader-link-curves marker path { fill: var(--text-muted); fill-opacity: 0.7; stroke: none; }
 .reader-links { position: relative; display: inline-flex; }
 .reader-links-count { position: absolute; right: 1px; top: 0; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 7px; background: var(--accent, #5b63d9); color: #fff; font-size: 9px; line-height: 13px; text-align: center; }
-.reader-links-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; width: 320px; max-height: 60vh; overflow: auto; padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3); display: grid; gap: 2px; }
+.reader-links-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; width: 320px; max-height: 60vh; overflow: auto; padding: 6px; background: var(--bg-panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3); display: grid; gap: 2px; }
 .reader-links-head { padding: 6px 8px 2px; font-size: 11px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.04em; }
 .reader-links-row { display: grid; gap: 2px; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
 .reader-links-row:hover { background: var(--hover, rgba(127, 127, 127, 0.15)); }

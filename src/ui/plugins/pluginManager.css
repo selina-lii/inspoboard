@@ -81,7 +81,7 @@
 .plugin-store-card { display: grid; gap: 7px; align-content: start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--bg-panel) 60%, transparent); }
 .plugin-store-card-head { display: flex; align-items: center; gap: 6px; }
 .plugin-store-title { font-weight: 600; font-size: 13px; }
-.plugin-store-summary { font-size: 12px; line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.plugin-store-summary { font-size: 12px; line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .plugin-store-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 2px; }
 .plugin-store-foot button { display: inline-flex; align-items: center; gap: 4px; }
 .plugin-store-installed { font-size: 11px; color: #2f9e6a; font-weight: 600; }

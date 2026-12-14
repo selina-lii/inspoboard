@@ -29,7 +29,8 @@
         "macos",
         "windows",
         "linux"
-      ]
+      ],
+      "local": false
     },
     {
       "id": "chinese",
@@ -53,7 +54,8 @@
         "macos",
         "windows",
         "linux"
-      ]
+      ],
+      "local": false
     },
     {
       "id": "compare",
@@ -77,7 +79,8 @@
         "macos",
         "windows",
         "linux"
-      ]
+      ],
+      "local": false
     },
     {
       "id": "math",
@@ -101,7 +104,8 @@
         "macos",
         "windows",
         "linux"
-      ]
+      ],
+      "local": false
     },
     {
       "id": "mathocr",
@@ -130,7 +134,8 @@
         "macos",
         "windows",
         "linux"
-      ]
+      ],
+      "local": false
     },
     {
       "id": "name-check",
@@ -156,7 +161,8 @@
       "download": "https://github.com/selina-lii/inspoboard/releases",
       "platforms": [
         "macos"
-      ]
+      ],
+      "local": false
     },
     {
       "id": "netgate",
@@ -176,7 +182,29 @@
       "download": "https://github.com/selina-lii/inspoboard/releases",
       "platforms": [
         "macos"
-      ]
+      ],
+      "local": false
+    },
+    {
+      "id": "spikesort-helper",
+      "title": "Spike sort helper",
+      "version": "0.1.0",
+      "protocol": 2,
+      "summary": "Before spike sorting: Open Ephys recordings as boards, a record node joined into one file, and bad windows for NeuroPy.",
+      "description": "The panel version of neuropy.spikesort_helper. It runs the NeuroPy code in the plugin sandbox: it can read and write only the folders that you choose in its panel, and read its Python environment and the NeuroPy code after you allow them in the Plugins window. It never goes online, and it never writes in a vault that is open in the app or in a vault that it did not make.",
+      "lab": true,
+      "role": null,
+      "data": "folders",
+      "network": null,
+      "packsOnly": false,
+      "sandbox": true,
+      "capabilities": [],
+      "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/spikesort-helper",
+      "download": "https://github.com/selina-lii/inspoboard/releases",
+      "platforms": [
+        "macos"
+      ],
+      "local": true
     },
     {
       "id": "translate",
@@ -205,7 +233,8 @@
         "macos",
         "windows",
         "linux"
-      ]
+      ],
+      "local": false
     },
     {
       "id": "voice",
@@ -235,7 +264,8 @@
         "macos",
         "windows",
         "linux"
-      ]
+      ],
+      "local": false
     },
     {
       "id": "web",
@@ -265,7 +295,8 @@
         "macos",
         "windows",
         "linux"
-      ]
+      ],
+      "local": false
     }
   ]
 }

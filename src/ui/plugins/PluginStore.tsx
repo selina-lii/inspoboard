@@ -18,45 +18,20 @@ import {
   XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import type { PluginManagerHost, StoreItem, StoreList } from "../../io/backend";
+import type { PluginManagerHost, StoreList } from "../../io/backend";
 import catalogFile from "../../../site/store/catalog.json";
 import { t } from "../i18n/i18n";
 import { formatBytes } from "./PluginManager";
 import type { Plugin } from "./pluginsContext";
+import { filterRows, listPlugins, type CatalogEntry, type Filter, type PluginState } from "./pluginList";
 
 /** The store page of the website. A plugin page: `#<id>`. */
 export const STORE_PAGE = "https://selina-lii.github.io/inspoboard/store.html";
 
-export type StoreEntry = {
-  id: string;
-  title: string;
-  version: string;
-  protocol: number;
-  summary: string;
-  description?: string;
-  lab: boolean;
-  role: string | null;
-  data: string;
-  network: { hosts: string[]; why?: string | null } | null;
-  packsOnly?: boolean;
-  sandbox: boolean;
-  platforms: string[];
-};
+export type StoreEntry = CatalogEntry;
 
 export const STORE: StoreEntry[] = (catalogFile as { plugins: StoreEntry[] })
   .plugins;
-
-/** -1, 0, or 1: versions like "0.2.10". */
-export function compareVersions(a: string, b: string): number {
-  const parts = (text: string) =>
-    text.split(/[.-]/).map((part) => Number.parseInt(part, 10) || 0);
-  const [x, y] = [parts(a), parts(b)];
-  for (let at = 0; at < Math.max(x.length, y.length); at += 1) {
-    const difference = (x[at] ?? 0) - (y[at] ?? 0);
-    if (difference !== 0) return Math.sign(difference);
-  }
-  return 0;
-}
 
 function seesText(data: string | null | undefined): string {
   if (data === "vault")
@@ -117,7 +92,7 @@ export function PluginPrivacy({
           ? t(
               "Runs in the plugin sandbox: no files outside its folder, network only through the app's checks.",
             )
-          : t("Runs as a program of yours (protocol 1): no sandbox.")}
+          : t("Runs as a program of yours: no sandbox.")}
       </div>
     </div>
   );
@@ -131,14 +106,13 @@ export function InstalledPrivacy({ plugin }: { plugin: Plugin }) {
     <PluginPrivacy
       data={v2 ? plugin.data : entry?.data}
       network={v2 ? plugin.network : entry?.network}
-      sandbox={v2}
+      sandbox={plugin.sandboxed ?? v2}
       packsOnly={!v2 && entry?.packsOnly === true}
       gate={plugin.role === "netgate"}
     />
   );
 }
 
-type Filter = "all" | "updates" | "installed" | "offline" | "online" | "lab";
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "updates", label: "Updates" },
@@ -147,53 +121,6 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "online", label: "Goes online" },
   { id: "lab", label: "Lab" },
 ];
-
-/** The state of a plugin in the store: what the button does. */
-type Status =
-  | { kind: "installed" }
-  | { kind: "update"; item: StoreItem }
-  | { kind: "install"; item: StoreItem }
-  | { kind: "unavailable"; why: string };
-
-function statusOf(
-  entry: StoreEntry,
-  have: Plugin | undefined,
-  list: StoreList | null,
-): Status {
-  const item = list?.items.find((one) => one.id === entry.id);
-  if (have !== undefined)
-    return item !== undefined && compareVersions(item.version, have.version) > 0
-      ? { kind: "update", item }
-      : { kind: "installed" };
-  if (item !== undefined) return { kind: "install", item };
-  if (list === null || !list.gate) return { kind: "unavailable", why: "" };
-  return {
-    kind: "unavailable",
-    why: t("Not in a release for this system yet."),
-  };
-}
-
-function online(entry: StoreEntry): boolean {
-  return (entry.network?.hosts.length ?? 0) > 0 || entry.role === "netgate";
-}
-
-/** A store card for an installed plugin that is not in the catalog (for example a plugin of your own). */
-function entryOf(plugin: Plugin): StoreEntry {
-  return {
-    id: plugin.name,
-    title: plugin.details?.title ?? plugin.title,
-    version: plugin.version,
-    protocol: plugin.protocol ?? 1,
-    summary: plugin.summary ?? plugin.description ?? "",
-    description: plugin.description ?? undefined,
-    lab: plugin.lab === true,
-    role: plugin.role ?? null,
-    data: plugin.data ?? "",
-    network: plugin.network ?? null,
-    sandbox: (plugin.protocol ?? 1) >= 2,
-    platforms: [],
-  };
-}
 
 /**
  * The Plugin store window: the plugin marketplace of the app, and the place to manage installed plugins. The catalog is part of the app build; the versions that can be
@@ -252,42 +179,20 @@ export function StoreView({
     }
   };
 
-  const entries = [
-    ...STORE,
-    ...installed
-      .filter((plugin) => !STORE.some((entry) => entry.id === plugin.name))
-      .map(entryOf),
-  ];
-  const rows = entries.map((entry) => {
-    const have = installed.find((plugin) => plugin.name === entry.id);
-    return { entry, have, status: statusOf(entry, have, list) };
-  });
-  const words = query.trim().toLowerCase();
-  const shown = rows.filter(({ entry, status }) => {
-    if (
-      words !== "" &&
-      ![entry.id, entry.title, entry.summary].some((text) =>
-        text.toLowerCase().includes(words),
-      )
-    )
-      return false;
-    if (filter === "updates") return status.kind === "update";
-    if (filter === "installed")
-      return status.kind === "installed" || status.kind === "update";
-    if (filter === "offline") return !online(entry);
-    if (filter === "online") return online(entry);
-    if (filter === "lab") return entry.lab;
-    return true;
-  });
-  const updates = rows.filter((row) => row.status.kind === "update").length;
+  const rows = listPlugins(STORE, installed, list);
+  const shown = filterRows(rows, query, filter);
+  const updates = rows.filter((row) => row.state.kind === "update").length;
   const current = rows.find((row) => row.entry.id === selected) ?? null;
 
   const action = (
     entry: StoreEntry,
-    status: Status,
+    status: PluginState,
     have: Plugin | undefined,
+    card = false,
   ) => {
     const busy = busyId === entry.id;
+    // A card shows only buttons; the notes are on the plugin page.
+    if (card && (status.kind === "build" || status.kind === "no-release")) return null;
     if (status.kind === "installed") {
       return (
         <button
@@ -298,10 +203,11 @@ export function StoreView({
         </button>
       );
     }
-    if (status.kind === "unavailable")
-      return status.why === "" ? null : (
-        <span className="muted plugin-store-note">{status.why}</span>
-      );
+    if (status.kind === "build")
+      return <span className="muted plugin-store-note">{t("Build it on this computer: npm run plugins -- {0} --install <plugins folder> (see its README).", entry.id)}</span>;
+    if (status.kind === "no-release")
+      return <span className="muted plugin-store-note">{t("Not in a release for this system yet.")}</span>;
+    if (status.kind === "no-store") return null;
     return (
       <button
         className="plugin-store-install"
@@ -346,7 +252,7 @@ export function StoreView({
 
   const detail = (): ReactNode => {
     if (current === null) return null;
-    const { entry, have, status } = current;
+    const { entry, installed: have, state: status } = current;
     if (have !== undefined) {
       return (
         <>
@@ -478,7 +384,7 @@ export function StoreView({
             >
               <ArrowLeft size={13} /> {t("All plugins")}
             </button>
-            {shown.map(({ entry, have }) => (
+            {shown.map(({ entry, installed: have }) => (
               <button
                 key={entry.id}
                 className={`plugin-manager-row${entry.id === current.entry.id ? " selected" : ""}${have?.enabled === false ? " off" : ""}`}
@@ -501,7 +407,7 @@ export function StoreView({
         </div>
       ) : (
         <div className="plugin-store-grid">
-          {shown.map(({ entry, have, status }) => (
+          {shown.map(({ entry, installed: have, state: status }) => (
             <div
               key={entry.id}
               className="plugin-store-card"
@@ -531,29 +437,13 @@ export function StoreView({
               <div className="plugin-store-summary" translate="no">
                 {entry.summary}
               </div>
-              <div className="plugin-store-tags">
-                <span
-                  className={`plugin-store-tag${online(entry) ? " online" : ""}`}
-                >
-                  {entry.role === "netgate"
-                    ? t("Network gate")
-                    : entry.packsOnly === true
-                      ? t("Offline · downloads packs")
-                      : online(entry)
-                        ? t("Goes online")
-                        : t("Offline")}
-                </span>
-                {entry.sandbox && (
-                  <span className="plugin-store-tag">{t("Sandbox")}</span>
-                )}
-              </div>
               <div className="plugin-store-foot">
                 <span className="muted">
                   {status.kind === "install" || status.kind === "update"
                     ? status.item.version
                     : entry.version}
                 </span>
-                {action(entry, status, have)}
+                {action(entry, status, have, true)}
               </div>
             </div>
           ))}

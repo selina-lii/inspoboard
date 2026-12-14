@@ -1124,7 +1124,6 @@
   "Romanian": "罗马尼亚文",
   "Run": "运行",
   "Run (Enter)": "运行（Enter）",
-  "Runs as a program of yours (protocol 1): no sandbox.": "作为你的程序运行（协议 1）：没有沙盒。",
   "Runs in the plugin sandbox: no files outside its folder, network only through the app's checks.": "在插件沙盒中运行：不能读取它文件夹以外的文件，只能经应用检查后联网。",
   "Russian": "俄文",
   "Ryan · UK · online (Microsoft)": "Ryan · 英式 · 在线（微软）",
@@ -1762,5 +1761,7 @@
   "繁": "繁",
   "{0}: set it up…": "{0}：设定…",
   "{0} installed": "已安装 {0} 个",
-  "All plugins": "全部插件"
+  "All plugins": "全部插件",
+  "Runs as a program of yours: no sandbox.": "作为你的程序运行：没有沙盒。",
+  "Build it on this computer: npm run plugins -- {0} --install <plugins folder> (see its README).": "在这台电脑上构建：npm run plugins -- {0} --install <插件文件夹>（见其 README）。"
 }

@@ -2,7 +2,7 @@
 .link-bench { position: fixed; z-index: 900; font-size: 13px; color: var(--text); }
 .link-bench.folded .link-bench-pet {
   position: relative; width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--panel) 50%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  background: transparent; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   color: var(--accent); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
   display: grid; place-items: center; cursor: grab;
 }
@@ -12,7 +12,7 @@
 .link-bench-dots span.full { background: var(--accent); }
 .link-bench.open {
   /* Half transparent: the view behind shows through (blurred, so the text of the bench stays readable). */
-  width: min(520px, calc(100vw - 16px)); background: color-mix(in srgb, var(--panel) 50%, transparent);
+  width: min(520px, calc(100vw - 16px)); background: transparent;
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border: 1px solid var(--border); border-radius: 12px;
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.32); overflow: hidden;
 }
@@ -28,7 +28,7 @@
 @keyframes link-bench-armed { 50% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); } }
 .link-bench-ghost {
   position: fixed; z-index: 1000; pointer-events: none; display: flex; align-items: center; gap: 5px; max-width: 240px;
-  padding: 6px 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--accent); opacity: 0.92;
+  padding: 6px 10px; border-radius: 8px; background: var(--bg-panel); border: 1px solid var(--accent); opacity: 0.92;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .link-bench-slot.over { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }

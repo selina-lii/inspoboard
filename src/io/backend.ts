@@ -268,6 +268,8 @@ export type PluginInfo = {
   network?: { hosts: string[]; why?: string | null } | null;
   /** "netgate": the network gate (it has no controls). */
   role?: string | null;
+  /** True: it runs in the plugin sandbox (protocol 2 on macOS). Elsewhere it runs as a program of yours. */
+  sandboxed?: boolean;
 };
 
 /** One fetch of an online plugin, from the request log of the host (in memory only). */

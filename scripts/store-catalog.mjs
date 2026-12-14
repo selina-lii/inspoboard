@@ -4,8 +4,9 @@
 //   node scripts/store-catalog.mjs          Writes the catalog.
 //   node scripts/store-catalog.mjs --check  Fails if the catalog is not up to date (the tests run it).
 //
-// The test plugins (`"test": true`) and the plugins with `"store": false` (for example the spike sort helper: it
-// needs NeuroPy on the computer) are not in the store. Protocol 1 plugins have no `data` and `network` fields:
+// The test plugins (`"test": true`) are not in the store. The plugins with `"store": false` (for example the spike
+// sort helper: it needs NeuroPy on the computer) are in the store with `local: true`: no release package, you build
+// them on your computer. Protocol 1 plugins have no `data` and `network` fields:
 // PROTOCOL_1 below says what they can see and where they go online (manage/plugin-review.md).
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -32,7 +33,7 @@ export function catalog() {
   const plugins = readdirSync(join(root, "plugins"), { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && existsSync(join(root, "plugins", entry.name, "plugin.json")))
     .map((entry) => ({ name: entry.name, manifest: JSON.parse(readFileSync(join(root, "plugins", entry.name, "plugin.json"), "utf8")) }))
-    .filter(({ manifest }) => manifest.test !== true && manifest.store !== false)
+    .filter(({ manifest }) => manifest.test !== true)
     .sort((a, b) => a.name.localeCompare(b.name));
   return {
     version: 1,
@@ -58,6 +59,8 @@ export function catalog() {
         // The release files follow scripts/release.mjs: inspoboard-<plugin>-<version>-<os>-<arch>.zip.
         download: `${REPO}/releases`,
         platforms: manifest.protocol >= 2 ? ["macos"] : ["macos", "windows", "linux"],
+        // True: no release package; build it on this computer (npm run plugins -- <id> --install <plugins folder>).
+        local: manifest.store === false,
       };
     }),
   };

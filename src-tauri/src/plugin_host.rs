@@ -54,6 +54,8 @@ pub struct PluginInfo {
     /// `data: "folders"`: the folders that the plugin asks to read, and the folders that the user allows.
     pub folders: Vec<FolderAsk>,
     pub grants: Vec<Grant>,
+    /// True: it runs in the plugin sandbox (protocol 2 on a system with a sandbox: macOS).
+    pub sandboxed: bool,
 }
 
 /// A running plugin program.
@@ -150,14 +152,12 @@ pub fn scan(folder: &Path) -> Vec<PluginInfo> {
             let installed = state.installed.get(&name).cloned();
             match read_manifest(&entry.path()) {
                 Ok(manifest) => {
-                    // A protocol 2 plugin needs the sandbox; an online one also needs the network gate.
+                    // An online protocol 2 plugin needs the network gate. With a sandbox, a folders plugin needs its folders.
                     let problem = if manifest.protocol < 2 || manifest.is_gate() {
                         None
-                    } else if !crate::plugin_sandbox::available() {
-                        Some("This system has no plugin sandbox yet: protocol 2 plugins run on macOS only.".to_string())
                     } else if !manifest.hosts().is_empty() && gate_folder(folder).is_none() {
                         Some("This plugin goes online through the network gate. Install the \"Network gate\" plugin.".to_string())
-                    } else if manifest.data() == "folders" && manifest.folders.iter().any(|ask| !state.grants.get(&name).is_some_and(|grants| grants.iter().any(|grant| grant.path == ask.path || Path::new(&ask.path).starts_with(&grant.path)))) {
+                    } else if crate::plugin_sandbox::available() && manifest.data() == "folders" && manifest.folders.iter().any(|ask| !state.grants.get(&name).is_some_and(|grants| grants.iter().any(|grant| grant.path == ask.path || Path::new(&ask.path).starts_with(&grant.path)))) {
                         // Without its folders (for example its Python), the sandbox stops the program at once.
                         Some("Allow the folders that it asks for (below). Until then, the sandbox does not let it start.".to_string())
                     } else {
@@ -182,6 +182,7 @@ pub fn scan(folder: &Path) -> Vec<PluginInfo> {
                         network: manifest.network,
                         role: manifest.role,
                         grants,
+                        sandboxed: manifest.protocol >= 2 && crate::plugin_sandbox::available(),
                         folders: manifest.folders,
                     }
                 }
@@ -204,6 +205,7 @@ pub fn scan(folder: &Path) -> Vec<PluginInfo> {
                     role: None,
                     folders: Vec::new(),
                     grants: Vec::new(),
+                    sandboxed: false,
                 },
             }
         })

@@ -80,11 +80,15 @@ pub fn profile(kind: Kind, folder: &Path, program: &Path, grants: &[Grant]) -> S
 /// The command that starts a program in its sandbox, in its folder, with an empty environment. Grants that do not
 /// exist (any more) are left out. The network gate gets no grants.
 pub fn command(kind: Kind, folder: &Path, program: &Path, grants: &[Grant]) -> Result<Command, String> {
-    if !available() {
-        return Err("This system has no plugin sandbox yet.".to_string());
-    }
     let folder = std::fs::canonicalize(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
     let program = std::fs::canonicalize(program).map_err(|error| format!("{}: {error}", program.display()))?;
+    if !available() {
+        // No sandbox on this system (Linux, Windows): the plugin runs as a program of yours, like a protocol 1 plugin.
+        // The app still checks what it sends to the plugin, its folder grants, and each web request of the gate.
+        let mut command = Command::new(&program);
+        command.current_dir(&folder).env("INSPOBOARD_PLUGIN_DIR", &folder);
+        return Ok(command);
+    }
     let mut command = Command::new(SANDBOX_EXEC);
     let grants: Vec<Grant> = if kind == Kind::Gate {
         Vec::new()
