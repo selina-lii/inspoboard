@@ -65,9 +65,12 @@ function rustProgram(folder, crateFolder, name, universal) {
 function pythonPlugin(plugin) {
   const manifest = JSON.parse(readFileSync(join(plugin.folder, "plugin.json"), "utf8"));
   const { python: settings, ...rest } = manifest;
-  const python = (process.env[settings.env] ?? settings.default).replace(/^~(?=\/)/, homedir());
-  if (!existsSync(python)) {
-    console.warn(`${plugin.name}: no Python at ${python}. Set ${settings.env} to the Python of the environment. Skipped.`);
+  // The Python of the environment: the variable, else the first default place that has one (macOS and Linux).
+  const home = (path) => path.replace(/^~(?=\/)/, homedir());
+  const places = process.env[settings.env] ? [process.env[settings.env]] : [settings.default].flat();
+  const python = places.map(home).find((path) => existsSync(path));
+  if (python === undefined) {
+    console.warn(`${plugin.name}: SKIPPED. No Python at ${places.join(", ")}.\n  Set ${settings.env} to the Python of the NeuroPy environment, for example:\n  ${settings.env}=$HOME/miniforge3/envs/NeuroPy2/bin/python npm run plugins -- ${plugin.name} --install <plugins folder>`);
     return null;
   }
   const script = [

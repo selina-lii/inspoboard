@@ -11,8 +11,9 @@ finish-args:
   - --socket=fallback-x11
   - --device=dri
   - --share=ipc
-  # Vaults and the plugins folder can be anywhere in the home folder.
-  - --filesystem=home
+  # Vaults, the plugins folder, the Python of a plugin (spike sort helper), and recordings can be anywhere: also on
+  # data disks outside the home folder (/data, /mnt, network drives). The plugins run without a sandbox on Linux.
+  - --filesystem=host
   # Plugins (separate programs) download their packs (models, voices). The core app has no network code (SPEC P6).
   - --share=network
 modules:

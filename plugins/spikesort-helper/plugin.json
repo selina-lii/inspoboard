@@ -10,7 +10,7 @@
   "description": "The panel version of neuropy.spikesort_helper. It runs the NeuroPy code in the plugin sandbox: it can read and write only the folders that you choose in its panel, and read its Python environment and the NeuroPy code after you allow them in the Plugins window. It never goes online, and it never writes in a vault that is open in the app or in a vault that it did not make.",
   "data": "folders",
   "folders": [],
-  "python": { "default": "~/miniforge3/envs/NeuroPy2/bin/python", "env": "NEUROPY_PYTHON", "packages": ["neuropy"] },
+  "python": { "default": ["~/miniforge3/envs/NeuroPy2/bin/python", "~/mambaforge/envs/NeuroPy2/bin/python", "~/miniconda3/envs/NeuroPy2/bin/python", "~/anaconda3/envs/NeuroPy2/bin/python", "~/.conda/envs/NeuroPy2/bin/python"], "env": "NEUROPY_PYTHON", "packages": ["neuropy"] },
   "tools": ["scan", "join", "bad"],
   "author": "Inspoboard",
   "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/spikesort-helper"
