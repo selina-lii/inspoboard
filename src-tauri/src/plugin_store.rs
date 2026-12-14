@@ -241,7 +241,10 @@ fn bundled_source(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_') {
         return Err(format!("\"{id}\" is not a plugin name."));
     }
-    let folder = app.path().resource_dir().map_err(|error| error.to_string())?.join("bundled-plugins").join(format!("{id}-source"));
+    let bundled = app.path().resource_dir().map_err(|error| error.to_string())?.join("bundled-plugins").join(format!("{id}-source"));
+    // A build from the repo (npm run dev, npm run app) without the bundled copy: the source in the repo.
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("plugins").join(id);
+    let folder = if bundled.join("main.py").is_file() { bundled } else { repo };
     if !folder.join("main.py").is_file() {
         return Err(format!("This app build has no source of \"{id}\". Build it from the repo: npm run plugins -- {id} --install <plugins folder>."));
     }
