@@ -1,6 +1,6 @@
 /* Tool panels of protocol 2 plugins: the Ask panel look (ask.css), plus the inputs, the results, and the request log. */
 /* The look of the link bench and the Ask panel, but almost solid: forms and results stay readable over any board. */
-.tool-panel.ask-bench.open { width: min(480px, calc(100vw - 16px)); background: color-mix(in srgb, var(--panel) 92%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.tool-panel.ask-bench.open { width: min(480px, calc(100vw - 16px)); background: color-mix(in srgb, var(--bg-panel) 92%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 .tool-panel-plugin { font-size: 11px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .tool-panel-online {
   display: inline-flex; align-items: center; gap: 3px; max-width: 160px; font: inherit; font-size: 10px; padding: 1px 6px; border-radius: 8px;
