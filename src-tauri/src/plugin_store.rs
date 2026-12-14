@@ -389,6 +389,17 @@ pub fn store_install_local(app: AppHandle, id: String, python: Option<String>) -
     Ok(name)
 }
 
+/// The first Python on this computer that can import the packages of a plugin (Store: the Python field), or None.
+#[tauri::command(async)]
+pub fn store_find_python(app: AppHandle, id: String) -> Result<Option<String>, String> {
+    let source = bundled_source(&app, &id)?;
+    let manifest: Value = serde_json::from_str(&fs::read_to_string(source.join("plugin.json")).map_err(|error| error.to_string())?).map_err(|error| error.to_string())?;
+    let settings = manifest.get("python").cloned().unwrap_or(Value::Null);
+    let packages: Vec<String> = settings.get("packages").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+    let home = app.path().home_dir().map_err(|error| error.to_string())?;
+    Ok(all_pythons(&settings, &home).into_iter().find(|path| imports(path, &packages)).map(|path| path.to_string_lossy().to_string()))
+}
+
 /// Store › Install › Browse…: a file of the computer (the path goes into the text field; the user can also paste one).
 #[tauri::command]
 pub async fn store_pick_file(app: AppHandle) -> Result<Option<String>, String> {

@@ -319,6 +319,8 @@ export type PluginManagerHost = {
     installLocal(id: string, python?: string): Promise<string>;
     /** A file dialog (Browse…): the chosen path, or null. */
     pickFile(): Promise<string | null>;
+    /** The first Python on this computer that can import the packages of the plugin, or null. */
+    findPython(id: string): Promise<string | null>;
   };
 };
 
@@ -388,6 +390,7 @@ export const tauriPlugins: PluginHost = {
       download: (id) => invoke<{ path: string; inspection: PluginInspection }>("store_download", { id }),
       installLocal: (id, python) => invoke<string>("store_install_local", { id, python: python ?? null }),
       pickFile: () => invoke<string | null>("store_pick_file"),
+      findPython: (id) => invoke<string | null>("store_find_python", { id }),
     },
   },
 };
