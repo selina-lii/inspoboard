@@ -1,0 +1,48 @@
+/* Ask the vault (lab plugin): a floating panel above all views, with the look of the link bench and the compare bench. */
+.ask-bench { position: fixed; z-index: 900; font-size: 13px; color: var(--text); }
+.ask-bench.folded .ask-bench-pet {
+  width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 50%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  color: var(--accent); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  display: grid; place-items: center; cursor: grab;
+}
+.ask-bench.folded .ask-bench-pet:hover { transform: translateY(-1px); }
+.ask-bench-pet.busy { animation: ask-bench-busy 1.2s ease-in-out infinite; }
+@keyframes ask-bench-busy { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); } }
+.ask-bench.open {
+  /* Half transparent: the view behind shows through (blurred, so the text of the bench stays readable). */
+  width: min(460px, calc(100vw - 16px)); max-height: min(78vh, 720px); display: flex; flex-direction: column;
+  background: color-mix(in srgb, var(--panel) 50%, transparent);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.32); overflow: hidden;
+}
+.ask-bench-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; cursor: grab; border-bottom: 1px solid var(--border); user-select: none; -webkit-user-select: none; }
+.ask-bench-head:active { cursor: grabbing; }
+.ask-bench-title { font-weight: 600; }
+.ask-bench-spacer { flex: 1; }
+.ask-bench-body { display: flex; flex-direction: column; gap: 8px; padding: 10px; overflow-y: auto; min-height: 0; }
+.ask-bench-question { display: flex; align-items: flex-end; gap: 6px; }
+.ask-bench-question textarea {
+  flex: 1; resize: vertical; min-height: 40px; max-height: 160px; font: inherit; color: inherit; padding: 6px 8px;
+  border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--bg, transparent) 35%, transparent);
+}
+.ask-bench-question textarea:focus { outline: none; border-color: var(--accent); }
+.ask-bench-question .primary-icon:not(:disabled) { color: var(--accent); }
+.ask-bench-status { font-size: 12px; color: var(--text-faint); }
+.ask-bench-status.error { color: var(--danger, #e5484d); }
+.ask-bench-answer { white-space: pre-wrap; line-height: 1.5; user-select: text; -webkit-user-select: text; }
+.ask-cite {
+  display: inline-grid; place-items: center; min-width: 17px; height: 17px; margin: 0 1px; padding: 0 4px; vertical-align: 1px;
+  border: 1px solid var(--accent); border-radius: 9px; background: transparent; color: var(--accent); font-size: 10px; font-weight: 700; cursor: pointer;
+}
+.ask-cite:hover:not(:disabled) { background: var(--accent); color: var(--bg, #000); }
+.ask-bench-caret { display: inline-block; width: 7px; height: 1em; margin-left: 2px; vertical-align: text-bottom; background: var(--accent); animation: ask-caret 1s steps(2) infinite; }
+@keyframes ask-caret { 50% { opacity: 0; } }
+.ask-bench-passages { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; border-top: 1px solid var(--border); padding-top: 8px; }
+.ask-passage { display: grid; gap: 2px; width: 100%; text-align: left; border: 0; background: none; color: inherit; padding: 4px 6px; border-radius: 6px; cursor: pointer; font: inherit; min-width: 0; }
+.ask-passage:hover { background: var(--hover, rgba(127, 127, 127, 0.12)); }
+.ask-passage-head { display: flex; align-items: center; gap: 5px; font-weight: 600; font-size: 12px; min-width: 0; }
+.ask-passage-n { display: inline-grid; place-items: center; min-width: 16px; height: 16px; border-radius: 8px; border: 1px solid var(--accent); color: var(--accent); font-size: 10px; }
+.ask-passage-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-passage-kind { font-size: 10px; color: var(--text-faint); border: 1px solid var(--border); border-radius: 4px; padding: 0 3px; }
+.ask-passage-text { font-size: 12px; color: var(--text-faint); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; font-family: var(--serif, Georgia, serif); }

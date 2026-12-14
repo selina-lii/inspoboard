@@ -1,0 +1,254 @@
+<title>Bubble Mode Demo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: an Inspoboard board (as in the app). Cards turn into floating liquid bubbles (click to switch). */
+:root {
+  --bg: #f2f2f7;
+  --board-dot: #d6d6dc;
+  --panel: #ffffff;
+  --border: #d8d8dc;
+  --text: #1c1c1e;
+  --muted: #6c6c70;
+  --accent: #5b63d9;
+  --shadow: rgba(30, 30, 60, 0.18);
+  --note: #ffffff;
+  --note-yellow: #fff4c2;
+  --note-mint: #dff5ea;
+  --note-rose: #fde3e6;
+  /* Bubble glass: a tint over the board, a bright rim, and a soft colored shadow. */
+  --glass: rgba(255, 255, 255, 0.55);
+  --glass-rim: rgba(255, 255, 255, 0.95);
+  --glass-edge: rgba(91, 99, 217, 0.22);
+  --glass-shine: rgba(255, 255, 255, 0.9);
+  /* Liquid colors: two stops for each note color, and the glow under it. */
+  --blob-ink: #1d1b2e;
+  --center-light: rgba(255, 255, 255, 0.5);
+  --drop-tint: 14%; --drop-edge: 55%; --drop-rim: 0.9; --drop-glow: 30%;
+  --liquid-vivid: #7c87f2; --sun-vivid: #f2a63a; --mint-vivid: #33bf9c; --rose-vivid: #f0729c;
+  --liquid-a: #c9cdfb; --liquid-b: #a7b4f5; --liquid-glow: rgba(91, 99, 217, 0.45);
+  --sun-a: #ffe9a8; --sun-b: #ffc98a; --sun-glow: rgba(240, 160, 60, 0.45);
+  --mint-a: #c6f1dc; --mint-b: #9fdfd0; --mint-glow: rgba(60, 170, 140, 0.4);
+  --rose-a: #ffd3dc; --rose-b: #f8b0c8; --rose-glow: rgba(230, 100, 140, 0.4);
+  --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1c1c1e; --board-dot: #38383a; --panel: #2c2c2e; --border: #48484a; --text: #f5f5f7; --muted: #a1a1a6;
+    --accent: #8a92f2; --shadow: rgba(0, 0, 0, 0.55); --note: #2c2c2e; --note-yellow: #4a4228; --note-mint: #23402f; --note-rose: #4a2a30;
+    --glass: rgba(60, 60, 80, 0.45); --glass-rim: rgba(255, 255, 255, 0.28); --glass-edge: rgba(138, 146, 242, 0.35); --glass-shine: rgba(255, 255, 255, 0.35);
+    --blob-ink: #f4f3ff; --center-light: rgba(255, 255, 255, 0.14); --drop-tint: 12%; --drop-edge: 30%; --drop-rim: 0.4; --drop-glow: 20%; --liquid-vivid: var(--liquid-b); --sun-vivid: var(--sun-b); --mint-vivid: var(--mint-b); --rose-vivid: var(--rose-b); --liquid-a: #4a4f9e; --liquid-b: #6b5fb8; --liquid-glow: rgba(120, 110, 240, 0.45); --sun-a: #8a6a2c; --sun-b: #a8583a; --sun-glow: rgba(230, 150, 60, 0.35); --mint-a: #23705c; --mint-b: #2b5f78; --mint-glow: rgba(60, 200, 160, 0.3); --rose-a: #8c3a5c; --rose-b: #6e3a8a; --rose-glow: rgba(230, 100, 160, 0.35);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1c1c1e; --board-dot: #38383a; --panel: #2c2c2e; --border: #48484a; --text: #f5f5f7; --muted: #a1a1a6;
+  --accent: #8a92f2; --shadow: rgba(0, 0, 0, 0.55); --note: #2c2c2e; --note-yellow: #4a4228; --note-mint: #23402f; --note-rose: #4a2a30;
+  --glass: rgba(60, 60, 80, 0.45); --glass-rim: rgba(255, 255, 255, 0.28); --glass-edge: rgba(138, 146, 242, 0.35); --glass-shine: rgba(255, 255, 255, 0.35);
+  --blob-ink: #f4f3ff; --center-light: rgba(255, 255, 255, 0.14); --drop-tint: 12%; --drop-edge: 30%; --drop-rim: 0.4; --drop-glow: 20%; --liquid-vivid: var(--liquid-b); --sun-vivid: var(--sun-b); --mint-vivid: var(--mint-b); --rose-vivid: var(--rose-b); --liquid-a: #4a4f9e; --liquid-b: #6b5fb8; --liquid-glow: rgba(120, 110, 240, 0.45); --sun-a: #8a6a2c; --sun-b: #a8583a; --sun-glow: rgba(230, 150, 60, 0.35); --mint-a: #23705c; --mint-b: #2b5f78; --mint-glow: rgba(60, 200, 160, 0.3); --rose-a: #8c3a5c; --rose-b: #6e3a8a; --rose-glow: rgba(230, 100, 160, 0.35);
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--text); font-family: var(--ui); padding-block: 18px 32px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+main { max-width: 1180px; margin: 0 auto; display: grid; gap: 14px; }
+header { display: grid; gap: 6px; }
+h1 { margin: 0; font-size: 20px; font-weight: 650; text-wrap: balance; }
+.lede { margin: 0; color: var(--muted); max-width: 75ch; line-height: 1.5; font-size: 14px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; font-size: 13px; color: var(--muted); }
+.group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.seg button { border: 0; background: none; color: var(--text); padding: 6px 11px; font: inherit; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.btn { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 8px; padding: 6px 11px; font: inherit; cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.board-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+.board {
+  position: relative; width: 1140px; height: 480px; overflow: hidden;
+  background-color: var(--bg); background-image: radial-gradient(var(--board-dot) 1.2px, transparent 1.3px); background-size: 22px 22px;
+  touch-action: none;
+}
+
+/* An item: a card, or a bubble. The outer box moves (drag) and changes shape; the inner box floats. */
+.item { position: absolute; transition: left 0.22s cubic-bezier(.3,1.3,.5,1), top 0.22s cubic-bezier(.3,1.3,.5,1), width 0.22s cubic-bezier(.3,1.3,.5,1), height 0.22s cubic-bezier(.3,1.3,.5,1); cursor: grab; user-select: none; -webkit-user-select: none; }
+.item.dragging { transition: none; cursor: grabbing; z-index: 50; }
+.item .float { position: absolute; inset: 0; will-change: transform; }
+.item .shape {
+  position: absolute; inset: 0; overflow: hidden; border-radius: 8px; background: var(--note); border: 1px solid var(--border);
+  box-shadow: 0 3px 10px var(--shadow); transition: border-radius 0.22s ease, background 0.18s ease, box-shadow 0.18s ease, border-color 0.18s;
+  display: flex; flex-direction: column;
+}
+.item.selected .shape { outline: 2px solid var(--accent); outline-offset: 2px; }
+.item.yellow .shape { background: var(--note-yellow); }
+.item.mint .shape { background: var(--note-mint); }
+.item.rose .shape { background: var(--note-rose); }
+.content { padding: 10px 12px; display: grid; gap: 4px; min-height: 0; overflow: hidden; font-size: 13px; line-height: 1.4; }
+.content h3 { margin: 0; font-size: 13.5px; font-weight: 650; }
+.content p { margin: 0; color: var(--muted); }
+.kind { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.photo { flex: 1; min-height: 70px; position: relative; background: linear-gradient(135deg, #5c6bc0 0%, #7fb7a8 45%, #e0b562 100%); }
+.photo::after { content: ""; position: absolute; width: 38px; height: 38px; border-radius: 50%; background: #f3e2b0; opacity: 0.85; left: 18%; top: 22%; }
+.site { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.favicon { width: 14px; height: 14px; border-radius: 4px; background: var(--accent); flex: none; }
+.check { display: inline-grid; place-items: center; width: 14px; height: 14px; border: 1.5px solid var(--muted); border-radius: 4px; flex: none; }
+.todo { display: flex; gap: 6px; align-items: center; }
+
+/* Bubble: a flat gradient of its own color, with a faint clay light inside at the top and shade inside at the bottom
+   (the style picker: 2 with a bit of 6). A slow change of shape. No glass, no light patch, no dark shadow outside. */
+.item.bubble .shape {
+  border: 0; background: linear-gradient(140deg, var(--blob-a), var(--blob-b));
+  box-shadow: inset 4px 5px 10px rgba(255, 255, 255, 0.45), inset -5px -6px 11px color-mix(in srgb, var(--blob-v) 26%, transparent);
+  border-radius: 50%; align-items: center; justify-content: center; text-align: center; color: var(--blob-ink);
+}
+.item.bubble .content p { color: color-mix(in srgb, var(--blob-ink) 70%, transparent); }
+.item.bubble .site { color: color-mix(in srgb, var(--blob-ink) 70%, transparent); }
+.item.bubble { --blob-a: var(--liquid-a); --blob-b: var(--liquid-b); --blob-v: var(--liquid-vivid); --blob-glow: var(--liquid-glow); }
+.item.bubble.yellow { --blob-a: var(--sun-a); --blob-b: var(--sun-b); --blob-v: var(--sun-vivid); --blob-glow: var(--sun-glow); }
+.item.bubble.mint { --blob-a: var(--mint-a); --blob-b: var(--mint-b); --blob-v: var(--mint-vivid); --blob-glow: var(--mint-glow); }
+.item.bubble.rose { --blob-a: var(--rose-a); --blob-b: var(--rose-b); --blob-v: var(--rose-vivid); --blob-glow: var(--rose-glow); }
+.item.bubble .content { padding: 18% 16%; justify-items: center; }
+.item.bubble .content p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.item.bubble .photo { position: absolute; inset: 0; min-height: 0; }
+.item.bubble.has-photo .content { position: relative; z-index: 1; margin-top: auto; padding: 0 0 16%; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.5); }
+.item.bubble.has-photo .content .kind { color: rgba(255,255,255,.85); }
+.item.bubble .site { justify-content: center; }
+.item:hover .float { filter: brightness(1.03); }
+
+/* The new bubble object: a thought only, no card behind it. */
+.item.thought .content h3 { font-size: 14px; font-weight: 600; }
+
+/* A pop when a bubble appears. */
+@keyframes pop { 0% { transform: scale(0.2); opacity: 0; } 70% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); } }
+.item.new .float { animation: pop 0.55s cubic-bezier(.3,1.4,.5,1); }
+
+/* The bar above a selected item: the per-item and per-kind switches. */
+.itembar {
+  position: absolute; z-index: 60; display: flex; gap: 4px; padding: 4px; border-radius: 10px; border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 80%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px var(--shadow); font-size: 12px; white-space: nowrap; transform: translate(-50%, -100%);
+}
+.itembar button { border: 0; background: none; color: var(--text); font: inherit; padding: 5px 9px; border-radius: 7px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.itembar button:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.itembar button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.dot { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid currentColor; }
+
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.note-card { border: 1px solid var(--border); background: var(--panel); border-radius: 10px; padding: 12px 14px; font-size: 13px; line-height: 1.5; min-width: 0; }
+.note-card h2 { margin: 0 0 4px; font-size: 13px; font-weight: 650; }
+.note-card p { margin: 0; color: var(--muted); }
+kbd { font: 11px var(--ui); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
+</style>
+
+<main>
+  <header>
+    <h1>Bubble mode</h1>
+    <p class="lede">Click an item: it becomes a bubble. Click it again: it is a card again. Drag to move.</p>
+  </header>
+  <div class="controls">
+    <button class="btn" id="all-on">All bubbles</button>
+    <button class="btn" id="all-off">All cards</button>
+  </div>
+  <div class="board-wrap"><div class="board" id="board"></div></div>
+</main>
+
+<script>
+(() => {
+  const board = document.getElementById("board");
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const items = [
+    { kind: "note", color: "yellow", x: 60, y: 60, w: 210, h: 120, title: "Sleep and memory", body: "Spindles in stage 2 sleep help to keep new facts." },
+    { kind: "note", color: "mint", x: 330, y: 90, w: 190, h: 100, title: "Ideas for the poster", body: "One figure, three numbers, big type." },
+    { kind: "note", color: "rose", x: 600, y: 50, w: 200, h: 110, title: "Ask Dr. Chen", body: "Can we use the old EEG caps for the pilot?" },
+    { kind: "image", color: "", x: 880, y: 70, w: 200, h: 150, title: "Dusk palette" },
+    { kind: "link", color: "", x: 90, y: 300, w: 240, h: 96, title: "Attention Is All You Need", site: "arxiv.org" },
+    { kind: "note", color: "", x: 420, y: 320, w: 210, h: 110, title: "Quote", body: "“The best way to have a good idea is to have lots of ideas.”" },
+    { kind: "link", color: "", x: 740, y: 320, w: 230, h: 96, title: "SfN 2026 program", site: "sfn.org" },
+  ];
+  items.forEach((item, at) => { item.bubble = at < 2; item.phase = Math.random() * 6.3; item.speed = 0.7 + Math.random() * 0.6; });
+
+  const esc = (text) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  function contentHtml(item) {
+    if (item.kind === "image") return `<div class="photo"></div><div class="content"><h3>${esc(item.title)}</h3></div>`;
+    if (item.kind === "link") return `<div class="content"><span class="site"><span class="favicon"></span>${esc(item.site)}</span><h3>${esc(item.title)}</h3></div>`;
+    return `<div class="content"><h3>${esc(item.title)}</h3><p>${esc(item.body)}</p></div>`;
+  }
+  /** A bubble: a circle with about the area of the card, 96–180 px. */
+  const diameter = (item) => Math.round(Math.max(96, Math.min(180, Math.sqrt(item.w * item.h))));
+
+  function layout() {
+    for (const item of items) {
+      item.el.classList.toggle("bubble", item.bubble);
+      const size = item.bubble ? { w: diameter(item), h: diameter(item) } : { w: item.w, h: item.h };
+      item.el.style.left = `${item.x + item.w / 2 - size.w / 2}px`;
+      item.el.style.top = `${item.y + item.h / 2 - size.h / 2}px`;
+      item.el.style.width = `${size.w}px`;
+      item.el.style.height = `${size.h}px`;
+    }
+  }
+
+  for (const item of items) {
+    const el = document.createElement("div");
+    el.className = `item ${item.color}${item.kind === "image" ? " has-photo" : ""}`;
+    el.tabIndex = 0;
+    el.setAttribute("role", "button");
+    el.setAttribute("aria-label", `${item.title}: click to switch card and bubble`);
+    el.innerHTML = `<div class="float"><div class="shape">${contentHtml(item)}</div></div>`;
+    item.el = el;
+    item.float = el.firstChild;
+    board.appendChild(el);
+    const toggle = () => { item.bubble = !item.bubble; layout(); };
+    el.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(); } });
+    // A click switches; a drag moves.
+    el.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      const start = { x: event.clientX, y: event.clientY, ix: item.x, iy: item.y };
+      let moved = false;
+      el.setPointerCapture(event.pointerId);
+      const move = (ev) => {
+        if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 4) return;
+        moved = true;
+        item.dragging = true;
+        el.classList.add("dragging");
+        item.x = start.ix + ev.clientX - start.x;
+        item.y = start.iy + ev.clientY - start.y;
+        layout();
+      };
+      const up = () => {
+        el.removeEventListener("pointermove", move);
+        el.removeEventListener("pointerup", up);
+        item.dragging = false;
+        el.classList.remove("dragging");
+        if (!moved) toggle();
+      };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", up);
+    });
+  }
+
+  // A slow float for each bubble. Hover or drag holds it still.
+  function frame(now) {
+    const t = now / 1000;
+    for (const item of items) {
+      const on = item.bubble && !still && !item.dragging && !item.el.matches(":hover");
+      item.k = (item.k ?? 0) + ((on ? 1 : 0) - (item.k ?? 0)) * 0.06;
+      const a = 5 * item.k;
+      const dx = Math.sin(t * 0.55 * item.speed + item.phase) * a;
+      const dy = Math.cos(t * 0.45 * item.speed + item.phase * 1.3) * a * 1.2;
+      item.float.style.transform = item.k < 0.01 ? "" : `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px)`;
+      // Liquid: the edge changes slowly (8 radii, each on its own wave). A card keeps its own corners.
+      const shape = item.float.firstChild;
+      if (!item.bubble) { shape.style.borderRadius = ""; continue; }
+      const m = still ? 0 : 6;
+      const r = (i) => (50 + Math.sin(t * 0.6 * item.speed + item.phase + i * 1.9) * m).toFixed(1);
+      shape.style.borderRadius = `${r(0)}% ${r(1)}% ${r(2)}% ${r(3)}% / ${r(4)}% ${r(5)}% ${r(6)}% ${r(7)}%`;
+    }
+    requestAnimationFrame(frame);
+  }
+
+  document.getElementById("all-on").onclick = () => { items.forEach((item) => (item.bubble = true)); layout(); };
+  document.getElementById("all-off").onclick = () => { items.forEach((item) => (item.bubble = false)); layout(); };
+  layout();
+  requestAnimationFrame(frame);
+})();
+</script>

@@ -1,0 +1,22 @@
+{
+  "protocol": 2,
+  "id": "sandbox-probe",
+  "title": "Sandbox probe",
+  "version": "0.1.0",
+  "exec": "inspoboard-sandbox-probe",
+  "lab": true,
+  "summary": "A test: it tries to read your files, go online, and start programs. Each try must be blocked.",
+  "data": "input-only",
+  "network": {
+    "hosts": [
+      "en.wiktionary.org"
+    ],
+    "why": "A test: one allowed fetch, and one fetch to a host that is not in the list."
+  },
+  "tools": [
+    "probe"
+  ],
+  "author": "Inspoboard",
+  "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/sandbox-probe",
+  "test": true
+}

@@ -269,7 +269,7 @@ describe("objects", () => {
     expect(schemaErrors("items", { ...context.store.get("items", itemId)!, on: "bad" })).toHaveLength(1);
   });
 
-  it("makes link, action item, and flashcard objects; Done removes an action item, undo brings it back", () => {
+  it("makes link, action item, and flashcard objects; Done removes the card of an action item, undo brings it back", () => {
     const context = loadTestContext();
     const link = createItemOnBoard(context, { boardId: ROOT, view: "weblink", x: 0, y: 0, url: "https://a.example" });
     context.history.run(link.command);
@@ -282,8 +282,9 @@ describe("objects", () => {
     expect(context.store.get("items", card.itemId)?.name).toBe("Front");
     expect(context.store.get("texts", card.itemId)?.body).toBe("Back");
     context.history.run(completeItems(context, [todo.itemId]));
-    expect(context.store.has("items", todo.itemId)).toBe(false);
-    expect(context.store.has("links", todo.placeId)).toBe(false);
+    // The item and its card stay, completed (completed.test.ts).
+    expect(context.store.get("items", todo.itemId)?.completed).toBeDefined();
+    expect(context.store.has("links", todo.placeId)).toBe(true);
     context.history.undo();
     expect(context.store.get("texts", todo.itemId)?.body).toBe("Call");
     expect(schemaErrors("links", context.store.get("links", card.placeId))).toEqual([]);

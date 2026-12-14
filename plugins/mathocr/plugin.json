@@ -3,5 +3,10 @@
   "title": "Math from images",
   "version": "0.1.0",
   "exec": "inspoboard-mathocr",
-  "capabilities": ["math-image"]
+  "capabilities": [
+    "math-image"
+  ],
+  "description": "Finds formulas in PDF pages and reads them as LaTeX, for read-aloud and the formula notes. Offline after the model download. Needs the plugin \"Math to words\" for the words.",
+  "author": "Inspoboard",
+  "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/mathocr"
 }

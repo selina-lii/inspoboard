@@ -15,6 +15,7 @@ import {
   setItemDate,
   setPlacementExpanded,
   updateRelation,
+  setBoardBackground,
   writeText,
 } from "../src/core/actions";
 import { referenceProblems, schemaErrors } from "../src/core/validate";
@@ -314,6 +315,44 @@ describe("backgrounds and card colors", () => {
     expect("backgroundOnBoard" in context.store.get("items", ROOT)!).toBe(false);
     expect(schemaErrors("items", { id: "a1b2c3d4e5f6", name: "x", created: "2024-01-01", backgroundOnBoard: false })).not.toEqual([]);
   });
+
+  it("a drawn board and a background video: own fields (the background field stays as older versions know it), one undo step each", async () => {
+    const { setBoardStyle, setBackgroundVideo, boardStyleBox, cardsArea } = await import("../src/core/actions");
+    const { readSettings } = await import("../src/io/settings");
+    const context = loadTestContext();
+    context.history.run(setBoardBackground(context, ROOT, "#1c1c1e"));
+    context.history.run(setBoardStyle(context, ROOT, { surface: "chalk", frame: "wood" }));
+    context.history.run(setBackgroundVideo(context, ROOT, "images/waves-0123456789abcdef.mp4"));
+    const board = context.store.get("items", ROOT)!;
+    expect(board).toMatchObject({ background: "#1c1c1e", boardStyle: { surface: "chalk", frame: "wood" }, backgroundVideo: "images/waves-0123456789abcdef.mp4" });
+    expect(schemaErrors("items", board)).toEqual([]);
+    expect(setBoardStyle(context, ROOT, { surface: "chalk", frame: "wood" }).ops).toEqual([]);
+    // The fields survive a save and a load.
+    const again = decodeVault(encodeVault(context.store, { format: 2, root: ROOT })).store.get("items", ROOT);
+    expect(again).toMatchObject({ boardStyle: { surface: "chalk", frame: "wood" }, backgroundVideo: "images/waves-0123456789abcdef.mp4" });
+    // The box holds all cards, at least 1200 × 800.
+    const area = cardsArea(context, ROOT);
+    const box = boardStyleBox(context, ROOT);
+    expect(box.x <= area.x && box.y <= area.y && box.x + box.w >= area.x + area.w && box.y + box.h >= area.y + area.h).toBe(true);
+    expect(box.w >= 1200 && box.h >= 800).toBe(true);
+    context.history.undo();
+    context.history.undo();
+    expect("boardStyle" in context.store.get("items", ROOT)!).toBe(false);
+    expect("backgroundVideo" in context.store.get("items", ROOT)!).toBe(false);
+
+    const item = { id: "a1b2c3d4e5f6", name: "x", created: "2024-01-01" };
+    expect(schemaErrors("items", { ...item, boardStyle: { surface: "felt", frame: "none", color: "#556677" } })).toEqual([]);
+    expect(schemaErrors("items", { ...item, boardStyle: { surface: "glass", frame: "wood" } })).not.toEqual([]);
+    expect(schemaErrors("items", { ...item, boardStyle: { surface: "cork", frame: "wood", color: "red" } })).not.toEqual([]);
+    expect(schemaErrors("items", { ...item, backgroundVideo: "images/../a.mp4" })).not.toEqual([]);
+    expect(schemaErrors("items", { ...item, backgroundVideo: "images/a.png" })).not.toEqual([]);
+    // A video is never a "background": older versions check that field, and would refuse the record.
+    expect(schemaErrors("items", { ...item, background: "images/a.mp4" })).not.toEqual([]);
+    const settings = readSettings('{"defaultBoardStyle":{"surface":"white","frame":"metal"},"defaultBackgroundVideo":"images/a.webm"}');
+    expect(settings.defaultBoardStyle).toEqual({ surface: "white", frame: "metal" });
+    expect(settings.defaultBackgroundVideo).toBe("images/a.webm");
+    expect(readSettings('{"defaultBoardStyle":"cork","defaultBackgroundVideo":"x.mp4"}')).toMatchObject({ defaultBoardStyle: null, defaultBackgroundVideo: null });
+  });
 });
 
 describe("small items in a page", () => {
@@ -357,5 +396,30 @@ describe("page subtitle", () => {
     context.history.run(setItemSubtitle(context, TOOL_RESEARCH, " "));
     expect(context.store.get("items", TOOL_RESEARCH)?.subtitle).toBeUndefined();
     expect(cardHeight(context.store, context.graph, place)).toBe(COLLAPSED_HEIGHT);
+  });
+});
+
+describe("bubbles", () => {
+  it("makes a card a round bubble at the same center (one undo step), and back", async () => {
+    const { setBubble } = await import("../src/core/actions");
+    const { schemaErrors } = await import("../src/core/validate");
+    const context = loadTestContext();
+    // The fixture card: 240 × 320 at (0, 0). A bubble: a square of about its area (277), at the same center.
+    context.history.run(setBubble(context, ["p1a1a1a1a1a1"], true));
+    const bubble = context.store.get("links", "p1a1a1a1a1a1")!;
+    expect(bubble).toMatchObject({ bubble: true, w: 277, h: 277, x: -18.5, y: 21.5 });
+    expect(schemaErrors("links", bubble)).toEqual([]);
+    expect(schemaErrors("links", { ...bubble, bubble: false })).not.toEqual([]);
+    // Again: no change.
+    expect(setBubble(context, ["p1a1a1a1a1a1"], true).ops).toEqual([]);
+    // Back to a card: the size stays.
+    context.history.run(setBubble(context, ["p1a1a1a1a1a1"], false));
+    expect(context.store.get("links", "p1a1a1a1a1a1")).toMatchObject({ w: 277, h: 277 });
+    expect("bubble" in context.store.get("links", "p1a1a1a1a1a1")!).toBe(false);
+    // Undo twice: the card as it was.
+    context.history.undo();
+    context.history.undo();
+    expect(context.store.get("links", "p1a1a1a1a1a1")).toMatchObject({ x: 0, y: 0, w: 240, h: 320 });
+    expect("bubble" in context.store.get("links", "p1a1a1a1a1a1")!).toBe(false);
   });
 });

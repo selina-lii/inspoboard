@@ -1,8 +1,16 @@
 # Inspoboard plugin protocol, version 1
 
-A plugin is a separate program. The core app does not compile it. The user installs it by hand.
+Protocol 2 (tools, the sandbox, online plugins, the local site, the store): docs/PLUGIN-PROTOCOL-2.md. The app speaks both.
+
+A plugin is a separate program. The core app does not compile it. The user imports it in the Plugins window, or installs it by hand.
 
 ## 1. Install
+
+In the app: Plugins › Import Plugin… (menu bar). Choose the downloaded `.zip` file (a release file `inspoboard-<plugin>-<version>-<system>-<processor>.zip`, or a zip of a repository that holds a built plugin) or a folder. The app finds the `plugin.json` tickets in it, shows its checks (the program must be in the package and be a program for this computer), asks if you trust a downloaded package, and installs it into the plugins folder. The app itself never downloads (SPEC P6, 7.7). Plugins › Manage Plugins… turns plugins off and on, and removes them (to the Trash).
+
+By hand:
+
+Short way: `npm run plugins -- <names> --install "<plugins folder>"` (or `--dev` for `data/plugins/`). It does steps 1 to 3 for each plugin. With no names, it lists the plugins and asks. A release zip (`npm run release`) holds the plugin folder: unzip it into the plugins folder.
 
 1. Build the plugin (see the README of the plugin).
 2. Make a folder in the plugins folder, for example `<plugins>/translate/`.
@@ -29,6 +37,9 @@ Plugins folder:
 ```
 
 - `lab` (optional, `true`): an experimental plugin. The app marks it "Lab" in Settings → Plugins.
+- `description`, `author`, `homepage` (optional): the Plugins window shows them before an import and in the plugin list. `homepage` opens in the web browser.
+- The plugin folder name comes from the folder of `plugin.json` in the package (lower-case letters, digits, `-`, `_`). A `plugin.json` at the top of a zip: the name is `exec` without "inspoboard-".
+- The plugins folder has a file `.plugins.json` of the app: the plugins that are off, and where each import came from. Do not edit it while the app runs.
 - `exec` is a file name in the plugin folder. It cannot contain a path. On Windows, the app also finds `exec` + `.exe`.
 - The app ignores unknown fields.
 - If `protocol` is not 1, the app does not start the plugin.

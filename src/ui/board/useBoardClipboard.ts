@@ -1,4 +1,4 @@
-// Copy and paste on the board (⌘C / ⌘V, or Ctrl): small items and pages (core/clipboard.ts). A paste goes under the
+// Copy and paste on the board (⌘C / ⌘V, or Ctrl): small items, pages, and boards (core/clipboard.ts). A paste goes under the
 // pointer, or next to the copied cards. A pasted link of a media source becomes a media item (SPEC 7.14).
 
 import type { Edge, ReactFlowInstance } from "@xyflow/react";
@@ -67,12 +67,22 @@ export function useBoardClipboard({ wrapper, flow, session, boardId, readOnly, r
       if (placeIds.length === 0) return null;
       const cards = copyCards(session, placeIds);
       if (cards.length === 0) {
-        setCopyNotice("Only small items and pages can be copied for now.");
+        setCopyNotice("Scribbles and missing items cannot be copied alone.");
         return null;
       }
       const text = cards.map((card) => [card.item.name, card.body].filter((part) => part.trim() !== "").join("\n")).join("\n\n");
       copiedCards = { cards, pastes: 0 };
-      setCopyNotice(cards.length < placeIds.length ? `Copied ${cards.length} of ${placeIds.length}: only small items and pages can be copied for now.` : cards.length > 1 ? `Copied ${cards.length} items` : "Copied 1 item");
+      // A board copies all that is on it: the notice gives that number too.
+      const onBoards = cards.reduce((sum, card) => sum + (card.board?.items.length ?? 0), 0);
+      setCopyNotice(
+        cards.length < placeIds.length
+          ? `Copied ${cards.length} of ${placeIds.length}: scribbles and missing items cannot be copied alone.`
+          : onBoards > 0
+            ? `Copied ${cards.length} (with ${onBoards} items on boards)`
+            : cards.length > 1
+              ? `Copied ${cards.length} items`
+              : "Copied 1 item",
+      );
       return text;
     };
     const paste = (): boolean => {

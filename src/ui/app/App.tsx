@@ -4,11 +4,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Backend, PluginHost } from "../../io/backend";
 import { NotAVaultError, Session } from "../../io/session";
-import { PluginHostProvider } from "../plugins/pluginsContext";
+import { PluginHostProvider, type PluginRequest } from "../plugins/pluginsContext";
 import { useFileDrop } from "./fileDrop";
 import { useSessionLog } from "./debugLog";
-import { SessionProvider } from "./sessionContext";
+import { SessionProvider, VaultControlProvider, type VaultControl } from "./sessionContext";
 import { Workspace } from "./Workspace";
+import { NewVaultDialog } from "./NewVaultDialog";
 import { t } from "../i18n/i18n";
 
 /** `plugins`: optional. Without it, the app shows no plugin controls. */
@@ -24,6 +25,10 @@ export function App({ backend, plugins }: Props) {
   const [picker, setPicker] = useState<PickerState>({ kind: "starting" });
   /** Counts the "Zen Mode" menu clicks. The workspace turns zen mode on or off at each change. */
   const [zenRequest, setZenRequest] = useState(0);
+  const [importRequest, setImportRequest] = useState(0);
+  const [pluginRequest, setPluginRequest] = useState<PluginRequest>({ kind: "manage", nonce: 0 });
+  /** "New vault…" shows its dialog (a name and a location), over the picker or the workspace. */
+  const [creating, setCreating] = useState(false);
   const sessionRef = useRef<Session | null>(null);
   const pluginHost = useMemo(
     () => (plugins === undefined ? null : { host: plugins, chooseFolder: () => backend.chooseFolder(t("Select the plugins folder")) }),
@@ -57,6 +62,36 @@ export function App({ backend, plugins }: Props) {
     [backend, closeCurrent],
   );
 
+  /**
+   * Backups › Restore: saves, closes the vault, loads the backup (the data before it becomes a new backup), and opens
+   * the vault again. If the save fails, nothing happens (the unsaved changes would be lost).
+   */
+  const restoreBackup = useCallback(
+    async (name: string) => {
+      const current = sessionRef.current;
+      if (current === null) return;
+      const root = current.getState().root;
+      await current.saveNow();
+      if (current.getState().saveStatus === "error") {
+        window.alert(t("The backup was not loaded: the app could not save your changes first. {0}", current.getState().saveError ?? ""));
+        return;
+      }
+      await closeCurrent();
+      let message: string;
+      try {
+        const before = await backend.restoreBackup(root, name);
+        message = t("The backup is loaded. The vault as it was before is a new backup (load it to go back):\n{0}", before.path);
+      } catch (error) {
+        message = t("The backup was not loaded: {0}", String(error).replace(/^Error: /, ""));
+      }
+      await open(root);
+      window.alert(message);
+    },
+    [backend, closeCurrent, open],
+  );
+  const vaultControl = useMemo<VaultControl>(() => ({ restoreBackup }), [restoreBackup]);
+
+
   const chooseAndOpen = useCallback(async () => {
     const folder = await backend.chooseFolder(t("Open a vault folder"));
     if (folder !== null) await open(folder);
@@ -68,11 +103,16 @@ export function App({ backend, plugins }: Props) {
     if (folder !== null) await backend.openVaultWindow(folder).catch((error: unknown) => window.alert(String(error)));
   }, [backend]);
 
-  const chooseAndCreate = useCallback(async () => {
-    const folder = await backend.chooseFolder(t("Select a folder for the new vault"));
-    // If the folder is a vault already, this opens it. It never overwrites a vault.
-    if (folder !== null) await open(folder, true);
-  }, [backend, open]);
+  const chooseAndCreate = useCallback(() => setCreating(true), []);
+  // The backend made an empty folder: the vault goes in it.
+  const created = useCallback(
+    (folder: string) => {
+      setCreating(false);
+      void open(folder, true);
+    },
+    [open],
+  );
+  const newVaultDialog = creating && <NewVaultDialog backend={backend} onCreated={created} onCancel={() => setCreating(false)} />;
 
   // Startup. The app has no memory of vault locations. A development build opens the test vault.
   // The ref stops a second run (React StrictMode runs effects two times).
@@ -104,9 +144,11 @@ export function App({ backend, plugins }: Props) {
     const stop = backend.onMenu((id) => {
       if (id === "vault-open") void chooseAndOpen();
       if (id === "vault-window") void chooseForWindow();
-      if (id === "vault-new") void chooseAndCreate();
+      if (id === "vault-new") chooseAndCreate();
       if (id === "vault-close") void closeCurrent().then(() => setPicker({ kind: "choose" }));
       if (id === "view-zen") setZenRequest((count) => count + 1);
+      if (id === "vault-import") setImportRequest((count) => count + 1);
+      if (id === "plugins-manage" || id === "plugins-import") setPluginRequest((current) => ({ kind: id === "plugins-import" ? "import" : "manage", nonce: current.nonce + 1 }));
       if (id === "vault-log") void backend.logPath().then((path) => (path === null ? undefined : backend.revealFile(path)));
     });
     return () => void stop.then((unlisten) => unlisten());
@@ -119,9 +161,12 @@ export function App({ backend, plugins }: Props) {
   if (session !== null) {
     return (
       <SessionProvider value={session}>
+        <VaultControlProvider value={vaultControl}>
         <PluginHostProvider value={pluginHost}>
-          <Workspace key={session.getState().root} zenRequest={zenRequest} />
+          <Workspace key={session.getState().root} zenRequest={zenRequest} importRequest={importRequest} pluginRequest={pluginRequest} />
+          {newVaultDialog}
         </PluginHostProvider>
+        </VaultControlProvider>
       </SessionProvider>
     );
   }
@@ -146,11 +191,12 @@ export function App({ backend, plugins }: Props) {
             {picker.error !== undefined && <div className="error">{picker.error}</div>}
             <div style={{ display: "flex", gap: 8 }}>
               <button className="primary" onClick={() => void chooseAndOpen()}>Open vault…</button>
-              <button onClick={() => void chooseAndCreate()}>New vault…</button>
+              <button onClick={chooseAndCreate}>New vault…</button>
             </div>
           </>
         )}
       </div>
+      {newVaultDialog}
     </div>
   );
 }

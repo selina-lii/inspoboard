@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { useDismiss } from "../app/useDismiss";
 import { useRunCommand, useSession } from "../app/sessionContext";
 import { renameItem, writeText } from "../../core/actions";
-import { shortTime, smallColorStyle, SmallFace, SmallHead } from "../app/smallFace";
+import { shortTime, smallColorStyle, SmallFace, SmallHead, useSmallMenu } from "../app/smallFace";
 import { colorInside, resizeInside, type InsideEntry } from "../../core/inside";
 import { useSizeGrip } from "../app/sizeGrip";
 import type { Id } from "../../core/types";
@@ -67,8 +67,8 @@ type InsideItemProps = {
   onRemove(): void;
   /** Ends the pointing to text (only for an item that points to text). */
   onUnpoint?: () => void;
-  /** An action item: "Done" removes it. */
-  onDone?: () => void;
+  /** Points the item to the selected text of the page. */
+  onPoint?: () => void;
   /** A web link: opens its address. */
   onOpenUrl?: (url: string) => void;
   onTyping?(): void;
@@ -79,7 +79,7 @@ type InsideItemProps = {
  * is typed. An item stays also when it is empty (only Delete or the eraser removes it). Each kind has its icon and
  * its buttons: an action item has "Done", a web link opens its address.
  */
-export function InsideItemView({ entry, margin, zoom, mode, readOnly, editing, onEdit, onMove, onRemove, onUnpoint, onDone, onOpenUrl, onTyping }: InsideItemProps) {
+export function InsideItemView({ entry, margin, zoom, mode, readOnly, editing, onEdit, onMove, onRemove, onUnpoint, onPoint, onOpenUrl, onTyping }: InsideItemProps) {
   const session = useSession();
   const runCommand = useRunCommand();
   const { live, grip } = useSizeGrip({ scale: zoom, onEnd: ({ w, h }) => runCommand(resizeInside(session.context, entry, w, h)) });
@@ -100,11 +100,13 @@ export function InsideItemView({ entry, margin, zoom, mode, readOnly, editing, o
     onTyping?.();
     if (session.store.has("items", entry.item.id)) writeText(session.store, entry.item.id, text);
   };
+  const smallMenu = useSmallMenu(entry.view, entry.item);
   return (
     <div
       ref={frame}
+      onContextMenu={smallMenu.onContextMenu}
       data-item-id={entry.item.id}
-      className={`reader-item small-item ${comment ? "comment" : entry.view === "note" ? "note" : "small"} kind-${entry.view}${entry.color !== null ? " custom-color" : ""}${height !== null ? " sized" : ""}`}
+      className={`reader-item small-item ${comment ? "comment" : entry.view === "note" ? "note" : "small"} kind-${entry.view}${entry.view === "todo" && entry.item.completed !== undefined ? " todo-completed" : ""}${entry.color !== null ? " custom-color" : ""}${height !== null ? " sized" : ""}`}
       style={{ left: margin + at[0] + (offset?.x ?? 0), top: at[1] + (offset?.y ?? 0), width: live?.w ?? insideWidth(entry), ...(height !== null ? { height } : {}), ...smallColorStyle(entry.color, entry.color === null ? null : stripeOf(entry.color)) }}
       onPointerDown={(event) => {
         if (mode === "erase" && !readOnly) {
@@ -138,8 +140,8 @@ export function InsideItemView({ entry, margin, zoom, mode, readOnly, editing, o
           item={entry.item}
           readOnly={readOnly}
           onDelete={onRemove}
-          onDone={onDone}
           onUnpoint={onUnpoint}
+          onPoint={onPoint}
           color={entry.color}
           onColor={(color) => runCommand(colorInside(session.context, entry, color))}
           label={
@@ -158,6 +160,7 @@ export function InsideItemView({ entry, margin, zoom, mode, readOnly, editing, o
           )}
         </SmallHead>
       </div>
+      {smallMenu.menu}
       {comment ? (
         editing ? (
           <textarea

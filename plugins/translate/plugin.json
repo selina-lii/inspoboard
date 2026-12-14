@@ -3,5 +3,10 @@
   "title": "Translate",
   "version": "0.1.0",
   "exec": "inspoboard-translate",
-  "capabilities": ["transform-text"]
+  "capabilities": [
+    "transform-text"
+  ],
+  "description": "Offline translation. Chinese ↔ English uses Tencent Hy-MT 1.5. Other languages use Google TranslateGemma. Download a pack before first use.",
+  "author": "Inspoboard",
+  "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/translate"
 }

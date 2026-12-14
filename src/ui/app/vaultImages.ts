@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import type { Session } from "../../io/session";
 import { isColor } from "../../core/validate";
 
+const VIDEO_TYPES: Record<string, string> = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm" };
+
 const cache = new WeakMap<Session, Map<string, Promise<string>>>();
 
 /** A blob URL for an image of the vault. It loads one time per session. */
@@ -16,7 +18,9 @@ export function urlOf(session: Session, path: string): Promise<string> {
   }
   let url = images.get(path);
   if (url === undefined) {
-    url = session.readImage(path).then((bytes) => URL.createObjectURL(new Blob([bytes])));
+    // A video needs its type (WebKit plays no video from a blob without one).
+    const type = VIDEO_TYPES[path.split(".").pop()?.toLowerCase() ?? ""];
+    url = session.readImage(path).then((bytes) => URL.createObjectURL(new Blob([bytes], type === undefined ? {} : { type })));
     // A failed load can be tried again later (for example, after the file comes back).
     url.catch(() => images!.delete(path));
     images.set(path, url);

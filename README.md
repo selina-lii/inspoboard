@@ -93,7 +93,7 @@ Plugins are separate programs. They run on your computer, and each one is instal
 
 `ask your local coding agent`
 
-Inspoboard is a macOS app that you build from this repo (Windows and Linux builds are possible with Tauri, but not tested).
+Inspoboard is a desktop app that you build from this repo: macOS (Apple silicon and Intel) and Windows. The Windows build is made by the release workflow; it is not tested by hand yet.
 
 1. Install the tools once: [Node.js](https://nodejs.org) 20 or newer, [Rust](https://rustup.rs), and the Xcode command line tools (`xcode-select --install`).
 2. Get the code and start the app:
@@ -110,7 +110,9 @@ Inspoboard is a macOS app that you build from this repo (Windows and Linux build
 
 To try it first, open a demo vault: `data/demo-dogs` or `data/demo-story`.
 
-Plugins are optional: `npm run plugins` builds `voice`, `translate`, `web`, `chinese`, `compare`, and `ask` (CMake is needed for `translate` and `ask`: `brew install cmake`); `math` and `mathocr` have their own README. Then see [docs/PLUGINS.md](docs/PLUGINS.md) to install them.
+Plugins are optional, and you choose which ones: `npm run plugins` lists them and asks (Enter: all), or name them: `npm run plugins -- voice translate`. Add `--install "<plugins folder>"` to install them into the folder you chose in Settings → Plugins. `translate` and `ask` need CMake (`brew install cmake`); `math` needs Node 22. More in [docs/PLUGINS.md](docs/PLUGINS.md).
+
+**Make a release:** `npm run release` builds the downloads for this computer into `release/<version>/`: the app (`.dmg` and `.app.zip` on macOS; `-setup.exe` and `.msi` on Windows), one zip for each plugin, and `manifest.json` (the list of files with system, processor, size, and SHA-256). Options: `-- --universal` (one Mac build for Apple silicon and Intel; needs `rustup target add x86_64-apple-darwin`, run in `src-tauri`), `-- --plugins voice,web` (or `none`). The workflow [.github/workflows/release.yml](.github/workflows/release.yml) makes the macOS and Windows releases on GitHub (start it by hand in the Actions tab, or push a tag such as `v1.0.0`). The app is not signed: on a Mac, open it the first time with right-click → Open.
 
 **For development:** `npm test` (unit tests), `npx tauri dev` (a development app; it opens only vaults inside `data/`, so it cannot change your own notes).
 

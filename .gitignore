@@ -17,3 +17,13 @@ public/pdfjs/
 .DS_Store
 # Backups that the app makes inside a vault (also of the test vault): copies, never commit them.
 .backup/
+# Release builds (scripts/release.mjs, scripts/plugins.mjs).
+release/
+site/images/
+site/icon.png
+
+# Vaults made from personal records (scripts/import): never commit them.
+data/sfn/
+
+# The network gate inside the app (scripts/bundle-netgate.mjs).
+src-tauri/bundled-plugins/netgate/

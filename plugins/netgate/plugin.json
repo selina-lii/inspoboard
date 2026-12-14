@@ -1,0 +1,13 @@
+{
+  "protocol": 2,
+  "id": "netgate",
+  "role": "netgate",
+  "title": "Network gate",
+  "version": "0.1.0",
+  "exec": "inspoboard-netgate",
+  "summary": "Sends the web requests of the plugins that go online, after the app checks them. It cannot read your files.",
+  "data": "input-only",
+  "tools": [],
+  "author": "Inspoboard",
+  "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/netgate"
+}

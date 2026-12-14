@@ -220,6 +220,14 @@
 .swatch:disabled { opacity: 0.35; cursor: default; }
 .swatch.custom { position: relative; overflow: hidden; background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
 .swatch.custom input { position: absolute; inset: -4px; opacity: 0; cursor: pointer; }
+/* A board style: a small board, its frame as a border (boardStyles.tsx). */
+.swatch.board-preset { width: 40px; height: 28px; border-radius: 3px; border: 4px solid #d4a96a; background-size: 160px; }
+.swatch.board-preset.frame-black { border-color: #1f1f21; }
+.swatch.board-preset.frame-metal { border-width: 2px; border-color: #c3c8cd; }
+.swatch.board-preset.frame-none { border-color: transparent; }
+.board-style-fields { display: flex; flex-direction: column; gap: 6px; }
+.board-style-fields .plugin-modes { align-self: flex-start; }
+.board-style-color { display: inline-flex; align-items: center; gap: 6px; }
 .context-menu-colors { display: flex; gap: 6px; padding: 6px 10px; } .context-menu-color { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.4); } .context-menu-color:hover { transform: scale(1.15); }
 /* A tool that stays on (double-click): a dot under it. */
 .icon-button.sticky { position: relative; }
@@ -259,9 +267,10 @@
 /* The backup menu: "Back up now", and the list of backups with their sizes. */
 .backup-panel { right: 0; left: auto; width: 340px; }
 .backup-list { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; }
-.backup-row { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 6px; font-size: 12px; padding: 2px 0; }
+.backup-row { display: grid; grid-template-columns: 1fr repeat(5, auto); align-items: center; gap: 6px; font-size: 12px; padding: 2px 0; }
 .backup-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .backup-size { font-variant-numeric: tabular-nums; }
+.backup-rename { min-width: 0; font: inherit; font-size: 12px; padding: 1px 4px; }
 
 /* The head of a small item in a page or a reader (app/smallFace.tsx SmallHead): the name, a grip that fills the rest,
    and the buttons that show on hover. */

@@ -2,7 +2,7 @@
 // zh-Hant.json is the source: edit it, then run this script. The conversion is character by character
 // (the Chinese plugin of the app: OpenCC and MediaWiki rules), so the words stay the same.
 // Use: node scripts/i18n/make-hans.mjs [path to the inspoboard-chinese program]
-// Default program: data/plugins/chinese/inspoboard-chinese (npm run plugin:chinese:dev-install).
+// Default program: data/plugins/chinese/inspoboard-chinese (npm run plugins -- chinese --dev).
 
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";

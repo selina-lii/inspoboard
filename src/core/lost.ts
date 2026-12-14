@@ -37,7 +37,8 @@ export function reachedItems(store: Store, graph: GraphIndex, rootId: Id): Set<I
  */
 export function lostTops(store: Store, graph: GraphIndex, rootId: Id): Id[] {
   const reached = reachedItems(store, graph, rootId);
-  const lost = [...store.all("items")].filter((item) => !reached.has(item.id)).sort((a, b) => (a.created < b.created ? -1 : a.created > b.created ? 1 : a.id < b.id ? -1 : 1));
+  // Completed action items are kept on purpose ("Completed action items", completed.ts): they are not lost.
+  const lost = [...store.all("items")].filter((item) => !reached.has(item.id) && item.completed === undefined).sort((a, b) => (a.created < b.created ? -1 : a.created > b.created ? 1 : a.id < b.id ? -1 : 1));
   const lostIds = new Set(lost.map((item) => item.id));
   const heldByLost = new Set<Id>();
   for (const item of lost) for (const id of heldBy(store, graph, item.id)) if (id !== item.id && lostIds.has(id)) heldByLost.add(id);

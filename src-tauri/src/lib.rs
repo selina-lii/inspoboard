@@ -7,7 +7,14 @@ mod debug_log;
 mod history;
 mod menu_text;
 mod pdf_pages;
+mod plugin_connection;
+mod plugin_folders;
 mod plugin_host;
+mod plugin_manifest;
+mod plugin_net;
+mod plugin_sandbox;
+mod plugin_store;
+mod plugin_install;
 mod subtitle;
 mod vault_fs;
 mod vault_lock;
@@ -17,7 +24,7 @@ use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 
 /// Menu item IDs start with one of these prefixes. The frontend gets them as "menu" events.
-const MENU_PREFIXES: [&str; 2] = ["vault-", "view-"];
+const MENU_PREFIXES: [&str; 3] = ["vault-", "view-", "plugins-"];
 
 /// The default menu (it has Edit: copy, paste, undo) plus a Vault menu.
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
@@ -25,12 +32,17 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let open = MenuItem::with_id(app, "vault-open", "Open Vault…", true, Some("CmdOrCtrl+O"))?;
     let open_window = MenuItem::with_id(app, "vault-window", "Open Vault in New Window…", true, Some(r"CmdOrCtrl+Shift+O"))?;
     let create = MenuItem::with_id(app, "vault-new", "New Vault…", true, Some("CmdOrCtrl+Shift+N"))?;
+    let import = MenuItem::with_id(app, "vault-import", "Import Another Vault…", true, None::<&str>)?;
     let close = MenuItem::with_id(app, "vault-close", "Close Vault", true, None::<&str>)?;
     let log = MenuItem::with_id(app, "vault-log", "Show Session Log in Finder", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let separator_2 = PredefinedMenuItem::separator(app)?;
-    let vault = Submenu::with_items(app, "Vault", true, &[&open, &open_window, &create, &separator, &close, &separator_2, &log])?;
+    let vault = Submenu::with_items(app, "Vault", true, &[&open, &open_window, &create, &import, &separator, &close, &separator_2, &log])?;
     menu.insert(&vault, 1)?;
+    // Plugins: the Plugins window (import, turn on and off, remove). No network: packages come from disk.
+    let manage = MenuItem::with_id(app, "plugins-manage", "Manage Plugins…", true, None::<&str>)?;
+    let import_plugin = MenuItem::with_id(app, "plugins-import", "Import Plugin…", true, None::<&str>)?;
+    menu.insert(&Submenu::with_items(app, "Plugins", true, &[&manage, &import_plugin])?, 2)?;
     // View: "Zen Mode" below "Enter Full Screen". If the default menu has no View menu, add one.
     let zen = MenuItem::with_id(app, "view-zen", "Zen Mode", true, Some("Ctrl+CmdOrCtrl+Z"))?;
     let view = menu.items()?.into_iter().find_map(|item| match item {
@@ -109,6 +121,7 @@ pub fn run() {
             commands::open_vault,
             commands::close_vault,
             commands::open_vault_window,
+            commands::vault_info,
             commands::focus_vault_window,
             commands::write_files,
             commands::snapshot,
@@ -116,19 +129,27 @@ pub fn run() {
             commands::backup_vault,
             commands::list_backups,
             commands::delete_backup,
+            commands::restore_backup,
+            commands::rename_backup,
             commands::reveal_file,
             commands::open_in_browser,
             commands::save_image_bytes,
             commands::paste_images,
+            commands::clipboard_notes_text,
+            commands::write_clipboard_text,
             commands::export_bundle,
             commands::read_bundle,
             commands::import_bundle_images,
             commands::startup_vault,
+            commands::default_vault_location,
+            commands::create_vault_folder,
             commands::import_image,
+            commands::import_video,
             commands::read_image,
             commands::read_web_file,
             commands::item_files_size,
             commands::copy_item_files,
+            commands::import_item_files,
             commands::write_web_file,
             commands::export_text,
             commands::read_web_bytes,
@@ -140,6 +161,18 @@ pub fn run() {
             plugin_host::set_plugins_folder,
             plugin_host::list_plugins,
             plugin_host::plugin_call,
+            plugin_host::plugin_inspect,
+            plugin_host::plugin_import,
+            plugin_host::plugin_set_enabled,
+            plugin_host::plugin_uninstall,
+            plugin_host::plugin_folder_size,
+            plugin_host::plugin_request_log,
+            plugin_host::plugin_choose_folder,
+            plugin_host::plugin_allow_folder,
+            plugin_host::plugin_forget_folder,
+            plugin_store::store_list,
+            plugin_store::store_setup,
+            plugin_store::store_download,
             subtitle::subtitle_set,
             subtitle::subtitle_text,
             subtitle::subtitle_dismiss,

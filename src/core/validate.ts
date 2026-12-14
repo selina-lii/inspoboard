@@ -5,7 +5,7 @@ import { isId } from "./ids";
 import type { GraphIndex } from "./graph";
 import type { Problem } from "./problems";
 import type { Store } from "./store";
-import { GROUP_SHAPES, LINK_CAPS, LIST_STYLES, MEDIA_KINDS, SMALL_VIEWS, VIEW_STYLES, type Id, type TableName, QUOTE_MARKS } from "./types";
+import { BOARD_FRAMES, BOARD_SURFACES, GROUP_SHAPES, LINK_CAPS, LIST_STYLES, MEDIA_KINDS, SMALL_VIEWS, VIEW_STYLES, type BoardStyle, type Id, type TableName, QUOTE_MARKS } from "./types";
 
 /** Returns a list of schema errors. An empty list means the record is valid. */
 export function schemaErrors(table: TableName, value: unknown): string[] {
@@ -34,6 +34,8 @@ export function schemaErrors(table: TableName, value: unknown): string[] {
       allow("backgroundWidth", (v) => isFiniteNumber(v) && (v as number) > 0, "a number above 0");
       allow("backgroundFixed", (v) => v === true, "true");
       allow("backgroundOnBoard", (v) => v === true, "true");
+      allow("boardStyle", isBoardStyle, `an object {surface (${BOARD_SURFACES.join(", ")}), frame (${BOARD_FRAMES.join(", ")}), color}`);
+      allow("backgroundVideo", isBackgroundVideo, 'a video path "images/<name>.mp4" (or .mov, .m4v, .webm)');
       allow("backgroundCenter", (v) => Array.isArray(v) && v.length === 2 && v.every(isFiniteNumber), "a list of two numbers");
       allow("url", isString, "a string");
       allow("author", isString, "a string");
@@ -43,6 +45,8 @@ export function schemaErrors(table: TableName, value: unknown): string[] {
       allow("pageAt", (v) => Array.isArray(v) && v.length === 2 && v.every(isFiniteNumber), "a list of two numbers");
       allow("trashed", isString, "an ISO 8601 string");
       allow("trashedFrom", isTrashedFrom, "an object {board, x, y, w, h, view}");
+      allow("completed", isString, "an ISO 8601 string");
+      allow("completedInside", isCompletedInside, "an object {from, view, x, y, w, h, color, expanded, quote, at}");
       allow("sources", isIdList, "a list of IDs");
       allow("discarded", isIdList, "a list of IDs");
       allow("lostAndFound", (v) => v === true, "true");
@@ -95,6 +99,7 @@ export function schemaErrors(table: TableName, value: unknown): string[] {
         allow("shape", (v) => GROUP_SHAPES.includes(v as never), `one of ${GROUP_SHAPES.join(", ")}`);
         allow("shapePath", isStampPath, "an SVG path (commands and numbers only)");
         allow("filled", (v) => v === true, "true");
+        allow("bubble", (v) => v === true, "true");
         if (record.until !== undefined && (typeof record.day !== "string" || (record.until as string) <= record.day)) errors.push(`Field "until" must be a day after "day".`);
         if (record.until !== undefined && record.time !== undefined) errors.push(`A card with "until" (more than one day) cannot have "time".`);
       } else if (record.kind === "link") {
@@ -199,6 +204,18 @@ export function isBackground(value: unknown): value is string {
   return isColor(value) || (typeof value === "string" && /^images\/[A-Za-z0-9_.-]+\.(png|jpe?g|gif|webp)$/i.test(value) && !value.includes(".."));
 }
 
+/** A video in the images folder of the vault (a moving board background). */
+export function isBackgroundVideo(value: unknown): value is string {
+  return typeof value === "string" && /^images\/[A-Za-z0-9_.-]+\.(mp4|m4v|mov|webm)$/i.test(value) && !value.includes("..");
+}
+
+/** A drawn board: {surface, frame, color?}. */
+export function isBoardStyle(value: unknown): value is BoardStyle {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const style = value as Record<string, unknown>;
+  return BOARD_SURFACES.includes(style.surface as never) && BOARD_FRAMES.includes(style.frame as never) && (style.color === undefined || isColor(style.color));
+}
+
 /** A month "YYYY-MM". */
 export function isMonth(value: unknown): value is string {
   return typeof value === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
@@ -234,6 +251,20 @@ const STAMP_PATH = /^[MmLlHhVvCcSsQqTtZz0-9 .,-]*$/;
 
 function isStampPath(value: unknown): boolean {
   return typeof value === "string" && STAMP_PATH.test(value);
+}
+
+function isCompletedInside(value: unknown): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const place = value as Record<string, unknown>;
+  const optional = (key: string, test: (v: unknown) => boolean) => place[key] === undefined || test(place[key]);
+  return (
+    isId(place.from) &&
+    SMALL_VIEWS.includes(place.view as never) &&
+    ["x", "y", "w", "h", "at"].every((key) => optional(key, isFiniteNumber)) &&
+    optional("color", isColor) &&
+    optional("expanded", (v) => typeof v === "boolean") &&
+    optional("quote", isNonEmptyString)
+  );
 }
 
 function isTrashedFrom(value: unknown): boolean {

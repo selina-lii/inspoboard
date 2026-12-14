@@ -2,7 +2,8 @@
 // To add a setting, add a field and its default. A true-or-false setting needs nothing more; a choice or a number
 // gets a line in CHOICES or NUMBERS; other kinds get a check in readSettings().
 
-import { isBackground } from "../core/validate";
+import { isBackground, isBackgroundVideo, isBoardStyle } from "../core/validate";
+import type { BoardStyle } from "../core/types";
 import { DEFAULT_MEDIA_SOURCES, normalizeHost, type MediaSource } from "../core/media";
 import { MEDIA_KINDS, VIEW_STYLES } from "../core/types";
 import type { ItemKind } from "../core/byKind";
@@ -18,6 +19,8 @@ export type Settings = {
   showItemTitle: boolean;
   /** Show created, modified, opened, and the user date under the item title. */
   showItemDates: boolean;
+  /** A paste of formatted text (Apple Notes, web pages) keeps its headings, lists, and marks, as Markdown. */
+  keepPasteFormat: boolean;
   /** Read-aloud speed: 1 is normal. */
   speechRate: number;
   /** Read aloud: formulas are said slower than the reading by this much (0 to 1; speed units). */
@@ -70,6 +73,12 @@ export type Settings = {
   defaultBackground: string | null;
   /** The default background image (on all boards without their own): it stays still (true), or it lies on the board and moves and zooms with the cards (false). */
   defaultBackgroundFixed: boolean;
+  /** The drawn board (SPEC 7.1) of boards that have no background or style of their own. Null: none. */
+  defaultBoardStyle: BoardStyle | null;
+  /** The place of the tray of completed action items on the home board (board units). Null: right of the cards. */
+  completedTrayAt: { x: number; y: number } | null;
+  /** The background video of boards that have no background of their own: "images/<name>.mp4". Null: none. */
+  defaultBackgroundVideo: string | null;
   /** The signature on new comments. Only a name: it is not an account. */
   userName: string;
   /** Zen mode: the IDs of the buttons that show (see src/ui/app/zen.ts). Unknown IDs are ignored. */
@@ -164,6 +173,7 @@ export const DEFAULT_SETTINGS: Settings = {
   uiFontWeight: 400,
   showItemTitle: true,
   showItemDates: false,
+  keepPasteFormat: true,
   speechRate: 1,
   speechFormulaSlower: 0.5,
   speechVolume: 1,
@@ -187,6 +197,9 @@ export const DEFAULT_SETTINGS: Settings = {
   transformSplit: 0.5,
   defaultBackground: null,
   defaultBackgroundFixed: false,
+  defaultBoardStyle: null,
+  completedTrayAt: null,
+  defaultBackgroundVideo: null,
   userName: "",
   backupAlertMB: 1024,
   zenButtons: ["back", "undo", "redo", "select", "scribble", "eraser", "text"],
@@ -269,6 +282,10 @@ export function readSettings(text: string | undefined): Settings {
   settings.pluginOptions = readPluginOptions(record.pluginOptions);
   if (Array.isArray(record.mediaSources)) settings.mediaSources = readMediaSources(record.mediaSources);
   if (isBackground(record.defaultBackground)) settings.defaultBackground = record.defaultBackground;
+  if (isBoardStyle(record.defaultBoardStyle)) settings.defaultBoardStyle = record.defaultBoardStyle;
+  const trayAt = record.completedTrayAt as { x?: unknown; y?: unknown } | null | undefined;
+  if (typeof trayAt === "object" && trayAt !== null && isNumberIn(trayAt.x, -1e7, 1e7) && isNumberIn(trayAt.y, -1e7, 1e7)) settings.completedTrayAt = { x: trayAt.x, y: trayAt.y };
+  if (isBackgroundVideo(record.defaultBackgroundVideo)) settings.defaultBackgroundVideo = record.defaultBackgroundVideo;
   return settings;
 }
 

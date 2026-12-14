@@ -6,7 +6,6 @@
 
 import { makeOp, type Command, type Op } from "./commands";
 import { DEFAULT_SIZE, nameOrCode, UNNAMED_VIEWS, withName, type ActionContext } from "./actions";
-import { outlineCleanupOps } from "./outline";
 import type { GraphIndex } from "./graph";
 import type { Store } from "./store";
 import { SMALL_VIEWS, type Id, type InsideLink, type ItemRecord, type PlaceLink, type ViewStyle } from "./types";
@@ -202,7 +201,7 @@ export function moveIn(context: ActionContext, placeId: Id, homeId: Id, at: [num
     link.quote = quote.text;
     if (quote.at !== undefined) link.at = Math.max(0, Math.round(quote.at));
   }
-  const ops: Op[] = [makeOp("links", placeId, place, null), ...outlineCleanupOps(context, [place]), makeOp("links", linkId, null, link)];
+  const ops: Op[] = [makeOp("links", placeId, place, null), makeOp("links", linkId, null, link)];
   // The item is free now: it is not attached to a card any more (an attached comment that moves into a page).
   const item = context.store.get("items", place.to);
   if (item?.on !== undefined) {

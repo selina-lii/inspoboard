@@ -44,6 +44,7 @@ export const FOLDED_BUTTONS: readonly ZenButton[] = [
   { id: "actionItems", label: "Items by type" },
   { id: "bench", label: "Link bench" },
   { id: "compareBench", label: "Compare bench" },
+  { id: "askBench", label: "Ask the vault" },
   { id: "recent", label: "Recently added" },
   { id: "trash", label: "Trash" },
   { id: "backup", label: "Back up" },

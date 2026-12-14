@@ -23,7 +23,7 @@ import { applyFoundMedia, createMediaItem, needsPicture, setMedia } from "../../
 import { MEDIA_KINDS } from "../../core/types";
 import { usePlugins } from "../plugins/pluginsContext";
 import { pastedImageName } from "../editor/images";
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type MutableRefObject, type WheelEvent as ReactWheelEvent } from "react";
 import {
   completeItems,
   createReply,
@@ -40,13 +40,16 @@ import {
   setPlacementRects,
   writeText,
   backgroundBox,
+  boardStyleBox,
   DEFAULT_SIZE,
 } from "../../core/actions";
 import {
+  deleteOutline,
   indentRow,
+  joinOutlineAt,
   moveRow,
   outdentRow,
-  removeFromOutline,
+  rowSpotAt,
   setOutlineList,
   setOutlineWidth,
 } from "../../core/outline";
@@ -56,7 +59,9 @@ import { addMonths, calendarPointAt, clockOf, createCalendar, createOnDay, setCa
 import { fileNameOfPath, withScheme } from "../web/savedPages";
 import { FILE_DROP, type FileDrop } from "../app/fileDrop";
 import { ContextMenu, type MenuEntry, type MenuRequest } from "../app/ContextMenu";
-import { useBoardBackground } from "../app/vaultImages";
+import { useBoardBackground, useVaultImageUrl } from "../app/vaultImages";
+import { BoardStyleSheet } from "./boardStyles";
+import { CompletedTray } from "./CompletedTray";
 import { isTextTarget } from "../app/dom";
 import { isComposing, shortcutKey } from "../app/keys";
 import { usePinchZoom, type PinchHandler } from "../app/gestures";
@@ -103,6 +108,8 @@ type Props = {
   onSelectionChange(selection: BoardSelection): void;
   /** A card to select and center (a jump to an item on this board). */
   focus?: { recordId: Id; nonce: number } | null;
+  /** The jump of `focus` is done (the board centered on the card): the caller clears it, so it runs only once. */
+  onFocusDone?: () => void;
   /** "Pick an item" mode: a click on a card gives its record. */
   onPick?: (recordId: Id) => void;
   /** Shows an outline as one continuous document. */
@@ -127,6 +134,16 @@ function BoardSheet({ url, box }: { url: string; box: { x: number; y: number; w:
   );
 }
 
+/** A background video: it fills the view behind the board, muted and in a loop. With "reduce motion", it stays still. */
+function BoardVideo({ url }: { url: string }) {
+  const still = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return (
+    <div className="board-sheet" aria-hidden>
+      <video className="board-video" src={url} autoPlay={!still} muted loop playsInline disablePictureInPicture />
+    </div>
+  );
+}
+
 export function BoardView(props: Props) {
   return (
     <ReactFlowProvider key={props.boardId}>
@@ -139,8 +156,10 @@ export function BoardView(props: Props) {
 const shownDays = new Map<Id, string>();
 /** Calendar cards in a full day that the user opened. View state for the app session (not saved). */
 const poppedCards = new Set<Id>();
+/** The scroll place of the full days of calendars ("<calendar ID>:<day>" → the first card). For the app session. */
+const dayScrollPlaces = new Map<string, number>();
 
-function Board({ boardId, apiRef, tool: toolId, onToolChange, onOpenRecord: openRecordOf, onSelectionChange, focus, onPick, onOpenDocument, sticky = false }: Props) {
+function Board({ boardId, apiRef, tool: toolId, onToolChange, onOpenRecord: openRecordOf, onSelectionChange, focus, onFocusDone, onPick, onOpenDocument, sticky = false }: Props) {
   const session = useSession();
   const revision = useStoreRevision();
   const { readOnly, settings } = useSessionState();
@@ -163,7 +182,13 @@ function Board({ boardId, apiRef, tool: toolId, onToolChange, onOpenRecord: open
   const background = useBoardBackground(session, ownBackground ?? settings.defaultBackground);
   // A background image fills the view behind the cards (it stays still), or (`backgroundOnBoard`, the board's own image)
   // lies on the board like a cork board: BoardSheet. ("backgroundFixed" is from an older mode: kept, not used.)
-  const onBoard = background?.kind === "image" && ownBackground !== null && session.store.get("items", boardId)?.backgroundOnBoard === true;
+  // A drawn board (its own, or the default) lies on the board, in place of an image on the board. A video fills the
+  // view behind all: the board's own, or the default when the board has no background of its own.
+  const boardItem = session.store.get("items", boardId);
+  const boardStyle = boardItem?.boardStyle ?? settings.defaultBoardStyle;
+  const videoPath = boardItem?.backgroundVideo ?? (ownBackground === null ? settings.defaultBackgroundVideo : null);
+  const videoUrl = useVaultImageUrl(session, videoPath);
+  const onBoard = boardStyle === null && background?.kind === "image" && ownBackground !== null && boardItem?.backgroundOnBoard === true;
   const backgroundStyle =
     background?.kind === "color"
       ? { background: background.color }
@@ -185,10 +210,11 @@ function Board({ boardId, apiRef, tool: toolId, onToolChange, onOpenRecord: open
     });
   }, []);
   const [popped, setPopped] = useState<ReadonlySet<Id>>(() => new Set(poppedCards));
+  const [dayScrolls, setDayScrolls] = useState<ReadonlyMap<string, number>>(() => new Map(dayScrollPlaces));
   const model = useMemo(
-    () => buildBoardModel(session.store, session.graph, boardId, { days, popped }),
+    () => buildBoardModel(session.store, session.graph, boardId, { days, popped, dayScrolls }),
     // The revision changes after each store write. It is a dependency on purpose.
-    [session, boardId, revision, days, popped],
+    [session, boardId, revision, days, popped, dayScrolls],
   );
   const modelRef = useRef(model);
   modelRef.current = model;
@@ -340,6 +366,10 @@ function Board({ boardId, apiRef, tool: toolId, onToolChange, onOpenRecord: open
       onOutlineDocument: (outlineId) => onOpenDocument?.(outlineId),
       onRenameGroup: (groupId, name) => runCommand(renameGroup(session.context, groupId, name)),
       onCalendarDay: (calendarId, day) => setDays((current) => new Map(current).set(calendarId, day)),
+      onDayScroll: (calendarId, day, first) => {
+        dayScrollPlaces.set(`${calendarId}:${day}`, Math.max(0, first));
+        setDayScrolls(new Map(dayScrollPlaces));
+      },
       onCalendarJump: (calendarId, day) => {
         // A month outside the range: the range grows to it.
         const calendar = session.store.get("outlines", calendarId);
@@ -494,12 +524,19 @@ function Board({ boardId, apiRef, tool: toolId, onToolChange, onOpenRecord: open
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [flow]);
 
-  const { onNodeDragStart, onNodeDrag, onNodeDragStop } = useCardDrag({ session, runCommand, readOnly, flow, boardId, model, heightOf, comparePlugin, setNodes, setDropTargetId, setLayoutRefresh });
+  const { onNodeDragStart, onNodeDrag, onNodeDragStop } = useCardDrag({ session, runCommand, readOnly, flow, boardId, heightOf, comparePlugin, setNodes, setDropTargetId, setLayoutRefresh });
 
-  /** Creates an object or a card at a board point. `on`: the item it is attached to. Then its first field opens for typing. */
+  /**
+   * Creates an object or a card at a board point. `on`: the item it is attached to. `outline`: the card is a row
+   * of that outline, at the place of the point among its rows. Then its first field opens for typing.
+   */
   const createAt = useCallback(
-    (view: ViewStyle, x: number, y: number, options: { board?: boolean; on?: Id } = {}) => {
-      const { command, placeId } = createItemOnBoard(session.context, {
+    (view: ViewStyle, x: number, y: number, options: { board?: boolean; on?: Id; outline?: Id } = {}) => {
+      const spot = options.outline === undefined ? null : rowSpotAt(session.store, session.graph, options.outline, { x, y }, heightOf);
+      // In a vertical outline the new row is as wide as the row next to it.
+      const neighbor = spot === null ? undefined : session.store.get("links", spot.placeId);
+      const vertical = options.outline !== undefined && session.store.get("outlines", options.outline)?.direction !== "horizontal";
+      const created = createItemOnBoard(session.context, {
         boardId,
         view,
         x: Math.round(x),
@@ -507,12 +544,19 @@ function Board({ boardId, apiRef, tool: toolId, onToolChange, onOpenRecord: open
         board: options.board === true,
         on: options.on,
         author: view === "comment" ? settings.userName : undefined,
+        size: vertical && neighbor?.kind === "place" ? { w: neighbor.w, h: DEFAULT_SIZE[view].h } : undefined,
       });
+      const { placeId } = created;
+      let command = created.command;
+      if (options.outline !== undefined) {
+        const place = command.ops.find((op) => op.table === "links" && op.id === placeId)!.after as PlaceLink;
+        command = { ...command, ops: [...command.ops, ...joinOutlineAt(session.context, options.outline, [place], spot)] };
+      }
       pendingSelection.current = new Set([placeId]);
       runCommand(command);
       setEditing({ nodeId: placeId, edit: firstEdit(view) });
     },
-    [session, boardId, runCommand, settings.userName],
+    [session, boardId, runCommand, settings.userName, heightOf],
   );
 
   const onPaneClick = useCallback(
@@ -597,7 +641,13 @@ function Board({ boardId, apiRef, tool: toolId, onToolChange, onOpenRecord: open
         element.classList.add("locate-flash");
         window.setTimeout(() => element.classList.remove("locate-flash"), 1400);
       }, 320);
+      // Then the mark goes: the card is not selected any more (if it is still the only selected card).
+      window.setTimeout(() => {
+        setNodes((current) => (current.filter((other) => other.selected).length === 1 && current.find((other) => other.id === node.id)?.selected ? current.map((other) => (other.id === node.id ? { ...other, selected: false } : other)) : current));
+      }, 1720);
     });
+    // Once: a later visit to this board does not center on the card again.
+    onFocusDone?.();
     // A new jump centers again. A model change only ends a jump that waits for its calendar day.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus?.nonce, waitingFocus.current !== null ? model : null]);
@@ -624,6 +674,13 @@ function Board({ boardId, apiRef, tool: toolId, onToolChange, onOpenRecord: open
           setLayoutRefresh((count) => count + 1);
           afterUse();
         }
+        return;
+      }
+      // A create tool in an outline frame: the new card is a row at that place (between the rows under the pointer).
+      if (tool.createsView !== undefined && tool.attaches !== true && node.data.node.kind === "outline" && node.data.node.outlineId !== null && !readOnly) {
+        const point = flow.screenToFlowPosition({ x: _event.clientX, y: _event.clientY });
+        createAt(tool.createsView, point.x, point.y, { board: tool.createsBoard === true, outline: node.data.node.outlineId });
+        afterUse();
         return;
       }
       // The comment and link tools: a click on a card attaches a new object to it.
@@ -653,11 +710,10 @@ function Board({ boardId, apiRef, tool: toolId, onToolChange, onOpenRecord: open
     async ({ nodes: deletedNodes, edges: deletedEdges }: { nodes: FlowNode[]; edges: Edge[] }) => {
       const placeIds = [...new Set(deletedNodes.flatMap((node) => (node.data.node.placeId === null ? [] : [node.data.node.placeId])))];
       const linkIds = deletedEdges.flatMap((edge) => linkIdOf(edge));
-      // Delete on an outline frame takes the cards out of the outline. The cards stay.
-      const frameMembers = deletedNodes
-        .flatMap((node) => (node.data.node.kind === "outline" && node.data.node.outlineId !== null ? session.graph.membersOf(node.data.node.outlineId) : []))
-        .map((place) => place.id)
-        .filter((placeId) => !placeIds.includes(placeId));
+      // Delete on an outline frame deletes the outline. Its cards stay (except the selected cards: they go).
+      const outlineCommands = deletedNodes
+        .filter((node) => node.data.node.kind === "outline" && node.data.node.outlineId !== null)
+        .map((node) => deleteOutline(session.context, node.data.node.outlineId!, heightOf));
       // Delete on a calendar frame deletes the calendar. Its cards stay, in a column at its right side.
       const calendars = deletedNodes.filter((node) => node.data.node.kind === "calendar" && node.data.node.outlineId !== null);
       const calendarCommands = calendars.map((node) => {
@@ -680,7 +736,7 @@ function Board({ boardId, apiRef, tool: toolId, onToolChange, onOpenRecord: open
         mergeCommands(
           ...calendarCommands,
           ...radialCommands,
-          removeFromOutline(session.context, frameMembers, heightOf),
+          ...outlineCommands,
           // A sorting map: Delete throws the cards away (the tray plugin, SPEC 7.16).
           settings.tray && isSortingMap(session, boardId) ? deleteOnMap(session.context, boardId, placeIds) : removeFromBoard(session.context, placeIds),
           deleteLinks(session.context, [...new Set(linkIds)]),
@@ -829,11 +885,38 @@ function Board({ boardId, apiRef, tool: toolId, onToolChange, onOpenRecord: open
 
   const onDrawDone = useDrawDone({ tool, nodes, setNodes, onToolChange, sticky, readOnly, runCommand, session, boardId, flow, model, scribbleColor: settings.scribbleColor, pendingSelection, setEditing, scribbleTarget });
 
+  // The wheel over a full day of a calendar month (its cell or its cards) scrolls its cards, not the board.
+  const dayWheel = useRef({ key: "", sum: 0 });
+  const onDayWheel = (event: ReactWheelEvent) => {
+    if (event.ctrlKey || event.metaKey || !(event.target instanceof Element)) return;
+    const cell = event.target.closest<HTMLElement>("[data-day-scroll]")?.dataset.dayScroll;
+    const nodeId = event.target.closest<HTMLElement>(".react-flow__node")?.dataset.id;
+    const card = nodeId === undefined ? undefined : modelRef.current.nodes.find((node) => node.id === nodeId);
+    const scroll =
+      card?.dayScroll != null && !card.calendarPopped
+        ? card.dayScroll
+        : cell !== undefined
+          ? modelRef.current.nodes.flatMap((node) => node.dayScrolls).find((one) => `${one.calendarId}:${one.day}` === cell)
+          : undefined;
+    if (scroll === undefined) return;
+    event.stopPropagation();
+    const key = `${scroll.calendarId}:${scroll.day}`;
+    const state = dayWheel.current;
+    if (state.key !== key) Object.assign(state, { key, sum: 0 });
+    // A mouse wheel gives about 100 for each step (one card), a trackpad small amounts: one card for each 60.
+    state.sum += event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+    const steps = Math.trunc(state.sum / 60);
+    if (steps === 0) return;
+    state.sum -= steps * 60;
+    const first = Math.min(Math.max(0, scroll.first + steps), scroll.total - scroll.shown);
+    if (first !== scroll.first) callbacks.onDayScroll(scroll.calendarId, scroll.day, first);
+  };
+
   return (
     <BoardCallbacksContext.Provider value={callbacks}>
-      <div ref={wrapper} className="board-wrapper">
+      <div ref={wrapper} className="board-wrapper" onWheelCapture={onDayWheel}>
         <ReactFlow<FlowNode, Edge>
-          className={`board tool-${toolId}${onBoard ? " on-sheet" : ""}`}
+          className={`board tool-${toolId}${onBoard || boardStyle !== null ? " on-sheet" : ""}`}
           style={backgroundStyle ?? undefined}
           onPaneContextMenu={openPaneMenu}
           nodes={nodes}
@@ -875,8 +958,11 @@ function Board({ boardId, apiRef, tool: toolId, onToolChange, onOpenRecord: open
           deleteKeyCode={readOnly ? null : ["Backspace", "Delete"]}
           multiSelectionKeyCode={["Shift", "Meta", "Control"]}
         >
-          {background?.kind !== "image" && <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="var(--border)" />}
+          {background?.kind !== "image" && videoUrl === null && boardStyle === null && <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="var(--border)" />}
+          {videoUrl !== null && <BoardVideo url={videoUrl} />}
           {onBoard && background?.kind === "image" && <BoardSheet url={background.url} box={backgroundBox(session, boardId, background.aspect)} />}
+          {boardStyle !== null && <BoardStyleSheet style={boardStyle} box={boardStyleBox(session, boardId)} />}
+          {boardId === session.rootId && <CompletedTray />}
           <Controls showInteractive={false} position="bottom-left" />
         </ReactFlow>
         {tool.overlay !== undefined && <DrawOverlay mode={tool.overlay} toBoard={toBoard} onDone={onDrawDone} />}

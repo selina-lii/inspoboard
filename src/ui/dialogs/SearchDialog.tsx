@@ -6,6 +6,8 @@
 // - Special codes (the "¶" menu of each field): ^p (a line break), ^t, … in a plain search, as in Microsoft Word;
 //   \n, \t, $1, … with a regular expression, as in VS Code. See core/search.ts and core/replace.ts.
 // - The query, the options and the replacement stay for the next search while the app is open.
+// - The search starts 1 second after the last key in the search field (typing stays fast). Enter searches at once.
+//   The options start it at once.
 
 import { CaseSensitive, ChevronRight, Pilcrow, Regex, Replace, ReplaceAll, WholeWord } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
@@ -18,6 +20,7 @@ import { MovablePanel } from "../app/movable";
 import { useRunCommand, useSession, useSessionState, useStoreRevision } from "../app/sessionContext";
 import type { Session } from "../../io/session";
 import { savedPageTexts } from "../web/pageTexts";
+import { QUERY_DELAY } from "./ListDialog";
 import "./dialogs.css";
 
 type Props = {
@@ -70,8 +73,16 @@ export function SearchDialog({ boardId, title, pick = false, replace = false, on
       return next;
     });
 
+  // The query that the search uses: the text of the field 1 second after the last change (QUERY_DELAY).
+  const [settled, setSettled] = useState(state.query);
+  const pending = settled !== state.query;
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setTimeout(() => setSettled(state.query), QUERY_DELAY);
+    return () => window.clearTimeout(timer);
+  }, [state.query, pending]);
   // A plain query ignores spaces at its ends; a regular expression is used as it is.
-  const query = state.regex ? state.query : state.query.trim();
+  const query = state.regex ? settled : settled.trim();
   const options: SearchOptions = { caseSensitive: state.caseSensitive, wholeWord: state.wholeWord, regex: state.regex };
   const matcher = makeMatcher(query, options);
   const error = typeof matcher === "string" ? matcher : null;
@@ -88,9 +99,11 @@ export function SearchDialog({ boardId, title, pick = false, replace = false, on
   }, []);
   useEffect(() => setActive(0), [query, state.caseSensitive, state.wholeWord, state.regex, searchFrom]);
   useEffect(() => setStatus(null), [query, state.replacement, state.caseSensitive, state.wholeWord, state.regex, searchFrom]);
-  useEffect(() => list.current?.querySelector(".active")?.scrollIntoView({ block: "nearest" }), [index]);
+  useEffect(() => {
+    list.current?.querySelector(".active")?.scrollIntoView({ block: "nearest" });
+  }, [index]);
 
-  const canReplace = !pick && !readOnly && error === null && matcher !== null;
+  const canReplace = !pick && !readOnly && error === null && matcher !== null && !pending;
   const doReplace = (targets: SearchHit[]) => {
     if (!canReplace || targets.length === 0) return;
     const result = replaceHits(session.context, targets, query, state.replacement, options);
@@ -180,12 +193,14 @@ export function SearchDialog({ boardId, title, pick = false, replace = false, on
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !isComposing(event)) {
                     event.preventDefault();
+                    // Still typing: Enter searches now (the next Enter opens the result).
+                    if (pending) return setSettled(state.query);
                     const hit = shown[index];
                     if (hit !== undefined) onOpen(hit, hit.match);
                   }
                 }}
               />
-              <CodeMenu input={queryInput} codes={state.regex ? FIND_REGEX_CODES : FIND_PLAIN_CODES} onChange={(query) => update({ query })} />
+              <CodeMenu input={queryInput} codes={state.regex ? FIND_REGEX_CODES : FIND_PLAIN_CODES} onChange={(query) => (update({ query }), setSettled(query))} />
               <Toggle on={state.caseSensitive} tip="Match case (⌥C)" onClick={() => update({ caseSensitive: !state.caseSensitive })}>
                 <CaseSensitive size={15} />
               </Toggle>
@@ -213,6 +228,7 @@ export function SearchDialog({ boardId, title, pick = false, replace = false, on
                   onKeyDown={(event) => {
                     if (event.key === "Enter" && !isComposing(event)) {
                       event.preventDefault();
+                      if (pending) return setSettled(state.query);
                       if (event.metaKey || event.ctrlKey) replaceAll();
                       else replaceOne();
                     }
@@ -236,7 +252,7 @@ export function SearchDialog({ boardId, title, pick = false, replace = false, on
               </select>
             )}
             <span className={error !== null ? "search-error" : "muted"}>
-              {error !== null ? "Not a correct regular expression." : query === "" ? "" : hits.length === 0 ? "No results" : count}
+              {pending && state.query.trim() !== "" ? "…" : error !== null ? "Not a correct regular expression." : query === "" ? "" : hits.length === 0 ? "No results" : count}
             </span>
             {readOnly && state.showReplace && !pick && <span className="muted">Read-only: replace is off.</span>}
           </div>

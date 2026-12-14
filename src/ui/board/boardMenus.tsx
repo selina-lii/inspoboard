@@ -2,6 +2,7 @@
 // cards) and the menu of the empty canvas. BoardView.tsx gives them the board state they need (BoardMenuEnv).
 
 import type { Session } from "../../io/session";
+import { importVaultHere } from "./vaultImport";
 import type { Settings } from "../../io/settings";
 import type { WorkspaceActions } from "../app/workspaceActions";
 import type { Edge, ReactFlowInstance } from "@xyflow/react";
@@ -44,18 +45,23 @@ import {
   Music,
   Image as ImageIcon,
   Shuffle,
+  Film,
+  RotateCcw,
 } from "lucide-react";
+import { Copy, FolderOpen } from "lucide-react";
+import { folderName, VAULT_URL_PREFIX, vaultUrl } from "../../core/vaultLinks";
 import { createMediaItem } from "../../core/media";
 import { type MouseEvent, type MutableRefObject } from "react";
-import { attachItem, completeItems, setBackgroundOnBoard, setCardColor, TODO_COLORS, NOTE_GRAY, createOutlineWithPage, moveIntoBoard, releaseFromNote, setPlacementExpanded, setGroupFilled, setQuoteMarks, setPlacementRects } from "../../core/actions";
+import { attachItem, createItemOnBoard, completeItems, reviveItems, setBackgroundOnBoard, setCardColor, TODO_COLORS, NOTE_GRAY, createOutlineWithPage, moveIntoBoard, releaseFromNote, setPlacementExpanded, setGroupFilled, setQuoteMarks, setPlacementRects, setBubble } from "../../core/actions";
 import type { Command } from "../../core/commands";
-import { createOutline, indentRow, moveRow, moveRowToEnd, outdentRow, removeFromOutline, setOutlineDirection, setOutlineList } from "../../core/outline";
+import { createOutline, deleteOutline, indentRow, moveRow, moveRowToEnd, outdentRow, removeFromOutline, setOutlineDirection, setOutlineList } from "../../core/outline";
 import { linksOf } from "../app/textLinks";
 import { QUOTE_MARKS, type Id, type PlaceLink, type QuoteMarks, type ViewStyle } from "../../core/types";
 import { addMonths, createCalendar, groupDocument, groupTitle, isCalendar, monthOf, setCalendarRange } from "../../core/groups";
 import { fileNameOf } from "../plugins/exportOverlay";
 import { isLocalPath, isPdfPath } from "../web/savedPages";
-import { applyBackground, CARD_SWATCHES, chooseBackgroundImage } from "../app/ColorManager";
+import { applyBackground, applyBackgroundVideo, applyBoardStyle, CARD_SWATCHES, chooseBackgroundImage, chooseBackgroundVideo } from "../app/ColorManager";
+import { BOARD_PRESETS, presetOf } from "./boardStyles";
 import { type MenuEntry, type MenuRequest } from "../app/ContextMenu";
 import { OUTLINE_BAR, OUTLINE_PADDING } from "./boardModel";
 import { QUOTE_GLYPHS } from "../app/smallFace";
@@ -221,9 +227,10 @@ export function openNodeMenuOf(env: BoardMenuEnv, event: MouseEvent, clicked: Fl
             onSelect: () => runCommand(createOutlineWithPage(session.context, boardId, roundBoard(frame.x + frame.w + 60), roundBoard(frame.y + OUTLINE_PADDING + OUTLINE_BAR)).command),
           },
           {
+            // The outline goes too: an empty frame under the cards would look as if they were still in it.
             label: "Take all cards out of the outline",
             icon: <Ungroup size={14} />,
-            onSelect: () => runCommand(removeFromOutline(session.context, session.graph.membersOf(outlineId).map((place) => place.id), heightOf)),
+            onSelect: () => runCommand(deleteOutline(session.context, outlineId, heightOf)),
           },
         );
       }
@@ -265,7 +272,9 @@ export function openNodeMenuOf(env: BoardMenuEnv, event: MouseEvent, clicked: Fl
       // A local file: a PDF opens in the reader; another file shows in Finder (it cannot be read aloud).
       const local = isLocalPath(link.url);
       const pdf = isPdfPath(link.url);
-      if (link.url !== "") {
+      // A link to a different vault (SPEC 2.3).
+      if (link.url.startsWith(VAULT_URL_PREFIX)) entries.push({ label: "Open the linked vault", icon: <FolderOpen size={14} />, onSelect: () => actions.jumpTo(link.url, link.recordId) });
+      else if (link.url !== "") {
         entries.push({ label: !local ? "Open in web browser" : pdf ? "Open PDF" : "Show in Finder", icon: <Globe size={14} />, onSelect: () => (local ? actions.jumpTo(link.url, link.recordId) : actions.openInBrowser(link.url)) });
         if (!local) entries.push({ label: "Download and open website locally", icon: <Download size={14} />, onSelect: () => actions.openUrl(link.url, false, undefined, link.recordId) });
         if (!local || pdf) entries.push({ label: "Read aloud", icon: <AudioLines size={14} />, onSelect: () => actions.openUrl(link.url, true, undefined, link.recordId) });
@@ -313,7 +322,11 @@ export function openNodeMenuOf(env: BoardMenuEnv, event: MouseEvent, clicked: Fl
     }
     const todos = cards.filter((node) => node.data.node.kind === "item" && node.data.node.view === "todo");
     if (!readOnly && todos.length > 0) {
-      entries.push({ label: todos.length > 1 ? `Done (${todos.length})` : "Done", icon: <Check size={14} />, onSelect: () => runCommand(completeItems(session.context, todos.map((node) => node.data.node.recordId))) });
+      // "Done" for open action items, "Not done" for completed (gray) ones.
+      const open = todos.filter((node) => !node.data.node.completed);
+      const done = todos.filter((node) => node.data.node.completed);
+      if (open.length > 0) entries.push({ label: open.length > 1 ? `Done (${open.length})` : "Done", icon: <Check size={14} />, onSelect: () => runCommand(completeItems(session.context, open.map((node) => node.data.node.recordId))) });
+      if (done.length > 0) entries.push({ label: done.length > 1 ? `Not done (${done.length})` : "Not done", icon: <RotateCcw size={14} />, onSelect: () => runCommand(reviveItems(session.context, done.map((node) => node.data.node.recordId))) });
       entries.push({
         kind: "colors",
         colors: [...TODO_COLORS],
@@ -334,6 +347,26 @@ export function openNodeMenuOf(env: BoardMenuEnv, event: MouseEvent, clicked: Fl
         onSelect: (id: string) => runCommand(setCardColor(session.context, colorPlaces, id === "kind" ? null : id)),
       });
       entries.push({ kind: "separator" });
+    }
+    // Card or bubble (SPEC 7.2): item cards that are free on the board (not a group shape, not in an outline or a calendar).
+    const shaped = cards.filter((node) => {
+      const card = node.data.node;
+      return card.kind === "item" && card.placeId !== null && card.view !== "group" && card.outlineId === null && !card.inCalendar && (!card.isReference || card.sorted);
+    });
+    if (!readOnly && shaped.length > 0) {
+      const shapePlaces = shaped.map((node) => node.data.node.placeId!);
+      const allBubbles = shaped.every((node) => node.data.node.bubble);
+      const noBubbles = shaped.every((node) => !node.data.node.bubble);
+      entries.push({
+        kind: "choices",
+        label: "Shape",
+        choices: [
+          { id: "card", text: "Card", tip: "A card with corners" },
+          { id: "bubble", text: "Bubble", tip: "A round shape that floats a little" },
+        ],
+        current: allBubbles ? "bubble" : noBubbles ? "card" : "",
+        onSelect: (id: string) => runCommand(setBubble(session.context, shapePlaces, id === "bubble")),
+      });
     }
     if (single?.kind === "item" && single.isBoard && !single.isReference) {
       entries.push({ label: "Open board", icon: <Maximize2 size={14} />, onSelect: () => onOpenRecord(single.recordId) });
@@ -368,7 +401,7 @@ export function openNodeMenuOf(env: BoardMenuEnv, event: MouseEvent, clicked: Fl
           entries.push(
             isCollapsed(single)
               ? { label: "Unfold the quote", icon: <Maximize2 size={14} />, onSelect: () => runCommand(setPlacementExpanded(session.context, placeId, true)) }
-              : { label: "Fold into a bubble", icon: <Minimize2 size={14} />, onSelect: () => runCommand(setPlacementExpanded(session.context, placeId, false)) },
+              : { label: "Fold the quote", icon: <Minimize2 size={14} />, onSelect: () => runCommand(setPlacementExpanded(session.context, placeId, false)) },
           );
         }
       }
@@ -393,6 +426,8 @@ export function openNodeMenuOf(env: BoardMenuEnv, event: MouseEvent, clicked: Fl
       }
     } else if (single?.kind === "item" && !isNote(single) && !single.isBoard) {
       entries.push({ label: "Edit text", icon: <PenLine size={14} />, onSelect: () => actions.openText(single.recordId) });
+      // An action item as a full page, as a page that is opened: with its dates (always, the date can be edited) and "Done".
+      if (single.view === "todo") entries.push({ label: "Open as a page", icon: <Maximize2 size={14} />, onSelect: () => onOpenRecord(single.recordId) });
     }
     // The links of the card: "→ name" goes to a linked item (at its passage), "← name" to an item that links here.
     // Also for items on other boards (no line on this board).
@@ -421,6 +456,7 @@ export function openNodeMenuOf(env: BoardMenuEnv, event: MouseEvent, clicked: Fl
     }
     if (single !== null && single.kind === "item" && session.store.has("items", single.recordId)) {
       entries.push({ label: "Send to link bench", icon: <Link2 size={14} />, onSelect: () => sendToBench({ itemId: single.recordId }) });
+      entries.push({ label: "Copy link for a different vault", icon: <Copy size={14} />, onSelect: () => actions.copyVaultLink(single.recordId) });
       if (comparePlugin) entries.push({ label: "Send to compare bench", icon: <Columns2 size={14} />, onSelect: () => sendToCompareBench({ itemId: single.recordId }) });
     }
     if (!readOnly && placeIds.length > 0) {
@@ -453,6 +489,9 @@ export function openNodeMenuOf(env: BoardMenuEnv, event: MouseEvent, clicked: Fl
     if (entries.length > 0) setMenu({ x: event.clientX, y: event.clientY, entries });
 }
 
+/** Short names of the board styles in the canvas menu (the tip has the full name). */
+const PRESET_TEXTS: Record<string, string> = { cork: "Cork", "cork-black": "Cork ▪", blackboard: "Black", whiteboard: "White", felt: "Felt" };
+
 /** The right-click menu of the empty canvas: the board background. */
 export function openPaneMenuOf(env: BoardMenuEnv, event: MouseEvent | globalThis.MouseEvent): void {
   const { actions, boardId, exportEntry, flow, ownBackground, pendingSelection, readOnly, runCommand, searchOnRightClick, session, setEditing, setMenu, settings } = env;
@@ -460,6 +499,7 @@ export function openPaneMenuOf(env: BoardMenuEnv, event: MouseEvent | globalThis
     if (searchOnRightClick(event)) return;
     if (readOnly) return;
     const image = (scope: "board" | "all") => () => void chooseBackgroundImage(session, runCommand, scope, boardId);
+    const board = session.store.get("items", boardId);
     const point = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
     const entries: MenuEntry[] = [
       { label: "New outline here", icon: <ListTree size={14} />, onSelect: () => runCommand(createOutlineWithPage(session.context, boardId, roundBoard(point.x), roundBoard(point.y)).command) },
@@ -495,21 +535,34 @@ export function openPaneMenuOf(env: BoardMenuEnv, event: MouseEvent | globalThis
       { kind: "separator" },
       exportEntry(boardId, "Export this board as a bundle…"),
       {
-        label: "Import a board bundle here…",
-        icon: <FolderUp size={14} />,
+        label: "Link to a different vault here…",
+        icon: <FolderOpen size={14} />,
         onSelect: () =>
-          void session.importBoardBundle(boardId, roundBoard(point.x), roundBoard(point.y)).then(
-            (result) => {
-              if (result === null) return;
-              if ("problem" in result) void actions.askFields({ title: "The bundle could not be imported", submit: "OK", fields: [{ key: "why", label: "Reason", value: result.problem }] });
-              else runCommand(result.command);
-            },
-            (problem: unknown) => void actions.askFields({ title: "The bundle could not be imported", submit: "OK", fields: [{ key: "why", label: "Reason", value: String(problem).replace(/^Error: /, "") }] }),
-          ),
+          void actions.chooseVaultLink().then((link) => {
+            if (link === null) return;
+            const created = createItemOnBoard(session.context, { boardId, view: "weblink", x: roundBoard(point.x), y: roundBoard(point.y), name: folderName(link.folder), url: vaultUrl(link) });
+            pendingSelection.current = new Set([created.placeId]);
+            runCommand(created.command);
+          }),
+      },
+      { label: "Copy link to this board for a different vault", icon: <Copy size={14} />, onSelect: () => actions.copyVaultLink(boardId) },
+      {
+        label: "Import a vault or bundle here…",
+        icon: <FolderUp size={14} />,
+        onSelect: () => void importVaultHere(session, actions, runCommand, { boardId, x: roundBoard(point.x), y: roundBoard(point.y) }),
       },
       { kind: "separator" },
       { label: "Background image for this board…", icon: <ImagePlus size={14} />, onSelect: image("board") },
       { label: "Background image for all boards…", icon: <ImagePlus size={14} />, onSelect: image("all") },
+      { label: "Background video for this board…", icon: <Film size={14} />, onSelect: () => void chooseBackgroundVideo(session, runCommand, "board", boardId) },
+      // A drawn board (cork, blackboard, …) that lies on the board. More choices (surface, frame, color): Colors.
+      {
+        kind: "choices",
+        label: "Board style",
+        choices: [...BOARD_PRESETS.map((preset) => ({ id: preset.id, text: PRESET_TEXTS[preset.id] ?? preset.label, tip: preset.label })), { id: "none", text: "None", tip: "No board style" }],
+        current: board?.boardStyle === undefined ? "none" : (presetOf(board.boardStyle) ?? ""),
+        onSelect: (id: string) => void applyBoardStyle(session, runCommand, "board", boardId, BOARD_PRESETS.find((preset) => preset.id === id)?.style ?? null),
+      },
     ];
     // An image of this board: it fills the view, or lies on the board (a cork board: it moves with the cards).
     if (ownBackground !== null && !ownBackground.startsWith("#")) {
@@ -520,6 +573,8 @@ export function openPaneMenuOf(env: BoardMenuEnv, event: MouseEvent | globalThis
         onSelect: () => runCommand(setBackgroundOnBoard(session.context, boardId, !onBoard)),
       });
     }
+    if (board?.backgroundVideo !== undefined) entries.push({ label: "Remove the background video of this board", icon: <ImageMinus size={14} />, onSelect: () => void applyBackgroundVideo(session, runCommand, "board", boardId, null) });
+    if (settings.defaultBackgroundVideo !== null) entries.push({ label: "Remove the default background video", icon: <ImageMinus size={14} />, onSelect: () => void applyBackgroundVideo(session, runCommand, "all", boardId, null) });
     if (ownBackground !== null) entries.push({ label: "Remove the background of this board", icon: <ImageMinus size={14} />, onSelect: () => void applyBackground(session, runCommand, "board", boardId, null) });
     if (settings.defaultBackground !== null) entries.push({ label: "Remove the default background", icon: <ImageMinus size={14} />, onSelect: () => void applyBackground(session, runCommand, "all", boardId, null) });
     setMenu({ x: event.clientX, y: event.clientY, entries });

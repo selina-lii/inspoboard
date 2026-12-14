@@ -55,6 +55,7 @@ export function OutlineNode({ data, selected }: NodeProps<FlowNode>) {
           </span>
         )}
       </div>
+      {node.childCount === 0 && <div className="outline-empty">Drop or create cards here</div>}
     </div>
   );
 }

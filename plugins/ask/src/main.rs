@@ -156,6 +156,7 @@ impl Plugin {
                         n: passage.get("n").and_then(Value::as_u64).unwrap_or(index as u64 + 1),
                         title: passage.get("title").and_then(Value::as_str).unwrap_or("").to_string(),
                         text: passage.get("text").and_then(Value::as_str).unwrap_or("").to_string(),
+                        open: passage.get("open").and_then(Value::as_bool).unwrap_or(false),
                     })
                     .collect()
             })

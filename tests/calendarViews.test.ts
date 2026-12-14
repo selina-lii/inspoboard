@@ -3,7 +3,7 @@ import { createItemOnBoard } from "../src/core/actions";
 import { decodeVault, encodeVault } from "../src/core/format";
 import { calendarFrameSize, calendarPointAt, CALENDAR, createCalendar, createOnDay, setCalendarView, setCardSchedule, snapToDay, snapToTime, stepView, viewTitle, WEEK, weekDays, weekStripHeight, YEAR, yearMonthCorner } from "../src/core/groups";
 import { schemaErrors } from "../src/core/validate";
-import { buildBoardModel } from "../src/ui/board/boardModel";
+import { buildBoardModel, DAY_CARDS } from "../src/ui/board/boardModel";
 import { loadTestContext, ROOT } from "./helpers";
 
 const TOOL_PLACE = "p1a1a1a1a1a1";
@@ -18,6 +18,33 @@ function withCalendar(view?: "week" | "year") {
 }
 
 describe("calendar views (week, month, year)", () => {
+  it("month view: a day with more than 3 cards scrolls; the others are hidden until scrolled to", () => {
+    const { context, calendarId } = withCalendar();
+    const places = Array.from({ length: 5 }, () => {
+      const made = createOnDay(context, calendarId, "2026-01-14", "todo")!;
+      context.history.run(made.command);
+      return made.placeId;
+    });
+    const shownOf = (first?: number) => {
+      const model = buildBoardModel(context.store, context.graph, ROOT, { days: new Map([[calendarId, "2026-01-14"]]), dayScrolls: first === undefined ? undefined : new Map([[`${calendarId}:2026-01-14`, first]]) });
+      const frame = model.nodes.find((node) => node.kind === "calendar")!;
+      return { frame, cards: model.nodes.filter((node) => places.includes(node.placeId ?? "")) };
+    };
+    const top = shownOf();
+    expect(top.cards).toHaveLength(DAY_CARDS);
+    expect(top.frame.dayScrolls).toEqual([{ calendarId, day: "2026-01-14", first: 0, shown: DAY_CARDS, total: 5 }]);
+    expect(top.cards[0]!.dayScroll).toMatchObject({ day: "2026-01-14", first: 0 });
+    // Scrolled to the end: the last 3 show, in the same rows; a scroll place past the end stops at the end.
+    const end = shownOf(9);
+    expect(end.frame.dayScrolls[0]!.first).toBe(2);
+    expect(end.cards.map((card) => card.y)).toEqual(top.cards.map((card) => card.y));
+    expect(new Set([...top.cards, ...end.cards].map((card) => card.placeId)).size).toBe(5);
+    // 3 cards or fewer: no scroll.
+    context.history.undo();
+    context.history.undo();
+    expect(shownOf().frame.dayScrolls).toEqual([]);
+  });
+
   it("saves the view on the calendar; the month view is the default (no field)", () => {
     const { context, calendarId, calendar } = withCalendar("week");
     expect(calendar().view).toBe("week");

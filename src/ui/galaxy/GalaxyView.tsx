@@ -19,7 +19,8 @@ import { AdditiveBlending, CanvasTexture, DoubleSide, ExtrudeGeometry, Plane, Qu
 import { buildTour, stopAt, tourTarget, type Tour } from "./tour";
 import { removeFromBoard, setGroupFilled, setPlacement3d } from "../../core/actions";
 import { ContextMenu, type MenuRequest } from "../app/ContextMenu";
-import { useBoardBackground } from "../app/vaultImages";
+import { useBoardBackground, useVaultImageUrl } from "../app/vaultImages";
+import { SURFACE_COLORS } from "../board/boardStyles";
 import type { Id, Point3 } from "../../core/types";
 import { usePinchZoom, type PinchHandler } from "../app/gestures";
 import { moveOutline } from "../../core/outline";
@@ -100,7 +101,11 @@ export function GalaxyView({ boardId }: { boardId: Id }) {
   useEffect(() => setColors(readColors()), [shownTheme]);
   const ownBackground = session.store.get("items", boardId)?.background;
   const background = useBoardBackground(session, ownBackground ?? settings.defaultBackground);
-  const backgroundColor = background?.kind === "color" ? background.color : colors.background;
+  // A drawn board (SPEC 7.1) gives its surface color; a background video plays behind the scene (the canvas is clear).
+  const boardItem = session.store.get("items", boardId);
+  const boardStyle = boardItem?.boardStyle ?? settings.defaultBoardStyle;
+  const videoUrl = useVaultImageUrl(session, boardItem?.backgroundVideo ?? (ownBackground === undefined ? settings.defaultBackgroundVideo : null));
+  const backgroundColor = boardStyle !== null ? (boardStyle.color ?? SURFACE_COLORS[boardStyle.surface]) : background?.kind === "color" ? background.color : colors.background;
   // A background image stays still: it fills the view behind the 3D scene (the canvas is clear there).
   const fixedStyle = background?.kind === "image" ? { backgroundImage: `url("${background.url}")`, backgroundSize: "cover", backgroundPosition: "center" } : undefined;
   const wrapper = useRef<HTMLDivElement>(null);
@@ -147,8 +152,9 @@ export function GalaxyView({ boardId }: { boardId: Id }) {
 
   return (
     <div ref={wrapper} className="galaxy" style={fixedStyle}>
+      {videoUrl !== null && <video className="board-video" src={videoUrl} autoPlay={!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches} muted loop playsInline disablePictureInPicture aria-hidden />}
       <Canvas camera={{ position: [0, 0, 12], fov: 50, far: evolution !== null ? 5000 : 2000 }} onContextMenu={(event) => event.preventDefault()} onPointerMissed={() => setLineageOf(null)}>
-        {fixedStyle === undefined && <color attach="background" args={[backgroundColor]} />}
+        {fixedStyle === undefined && videoUrl === null && <color attach="background" args={[backgroundColor]} />}
         <ambientLight intensity={0.8} />
         <pointLight position={[10, 10, 10]} intensity={60} />
         {evolution !== null ? (

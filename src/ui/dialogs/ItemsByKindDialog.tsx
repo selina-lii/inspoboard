@@ -4,7 +4,7 @@
 // Action items have a check box that finishes them ("Done").
 
 import { Check } from "lucide-react";
-import { completeItems } from "../../core/actions";
+import { completeItems, reviveItems } from "../../core/actions";
 import { itemsOfKind } from "../../core/byKind";
 import type { Id } from "../../core/types";
 import { LIST_KINDS, type ListKind } from "../../io/settings";
@@ -49,15 +49,15 @@ export function ItemsByKindDialog({ onOpen, onClose }: Props) {
         created: item.created,
         data: { boardId, cardId },
         primary: (
-          <span className="action-item-row">
+          <span className={`action-item-row${item.completed !== undefined ? " completed" : ""}`}>
             {kind === "todo" && !readOnly && (
               <button
-                className="todo-done-small"
-                style={{ borderColor: film, background: `${film}66` }}
-                data-tip="Done: remove it (undo brings it back)"
+                className={`todo-done-small${item.completed !== undefined ? " checked" : ""}`}
+                style={item.completed !== undefined ? undefined : { borderColor: film, background: `${film}66` }}
+                data-tip={item.completed !== undefined ? "Not done: it is an open action item again" : "Done: it turns gray (right-click → Not done brings it back)"}
                 onClick={(event) => {
                   event.stopPropagation();
-                  runCommand(completeItems(session.context, [item.id]));
+                  runCommand(item.completed !== undefined ? reviveItems(session.context, [item.id]) : completeItems(session.context, [item.id]));
                 }}
               >
                 <Check size={11} />

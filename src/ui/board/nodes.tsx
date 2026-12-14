@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { CalendarNode } from "./calendarNode";
 import { RadialNode } from "./radialNode";
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { cleanNumber, roundBoard } from "../../core/stamps";
 import { DEFAULT_SIZE } from "../../core/actions";
 import { isComposing } from "../app/keys";
@@ -112,6 +112,8 @@ export type BoardCallbacks = {
   onRenameGroup(groupId: string, name: string): void;
   /** Calendar: show the period (week, month, year) of a day of its range. */
   onCalendarDay(calendarId: string, day: string): void;
+  /** Scrolls a full day of the month view: `first` is the first card that shows. */
+  onDayScroll(calendarId: string, day: string, first: number): void;
   /** Calendar: show any day ("YYYY-MM-DD"). A month outside the range makes the range larger. */
   onCalendarJump(calendarId: string, day: string): void;
   /** Calendar: change its view (saved), and show a day in it (or keep the shown day). */
@@ -276,6 +278,13 @@ function typeIcon(node: BoardNode): { icon: LucideIcon; label: string } {
   return node.view === "page" ? { icon: FileText, label: "Page" } : { icon: StickyNote, label: "Note" };
 }
 
+/** A small number from a text (the same text gives the same number): each bubble floats on its own beat. */
+function hashOf(text: string): number {
+  let hash = 0;
+  for (let at = 0; at < text.length; at += 1) hash = (hash * 31 + text.charCodeAt(at)) >>> 0;
+  return hash;
+}
+
 export function CardNode({ id, data, selected }: NodeProps<FlowNode>) {
   const { node, linkSource, editing, dropTarget } = data;
   const callbacks = useBoardCallbacks();
@@ -292,12 +301,19 @@ export function CardNode({ id, data, selected }: NodeProps<FlowNode>) {
   // An item with its own board always has the board look, whatever its view style.
   // Thus a board is never mistaken for a note, a page, or a text.
   const look = board ? "board" : node.view;
-  const className = `card view-${look}${board ? " has-board" : ""}${node.boardGroup !== null ? ` group-board-${node.boardGroup}` : ""}${node.inCalendar ? " in-calendar" : ""}${node.calendarPopped ? " calendar-popped" : ""}${ghost ? " ghost" : ""}${node.isReference ? (node.sorted ? " sorted-ref" : " reference") : ""}${node.color !== null && !ghost ? " custom-color" : ""}${selected ? " selected" : ""}${linkSource ? " link-source" : ""}${dropTarget === true ? " drop-target" : ""}`;
+  // A bubble (SPEC 7.2): an item card, not a ghost, not a group shape, not a row of an outline or a calendar.
+  const bubble = node.bubble && !ghost && node.kind === "item" && node.view !== "group" && node.outlineId === null && !node.inCalendar;
+  const className = `card view-${look}${board ? " has-board" : ""}${node.boardGroup !== null ? ` group-board-${node.boardGroup}` : ""}${node.inCalendar ? " in-calendar" : ""}${node.calendarPopped ? " calendar-popped" : ""}${ghost ? " ghost" : ""}${node.isReference ? (node.sorted ? " sorted-ref" : " reference") : ""}${node.color !== null && !ghost ? " custom-color" : ""}${selected ? " selected" : ""}${linkSource ? " link-source" : ""}${dropTarget === true ? " drop-target" : ""}${bubble ? " bubble" : ""}`;
   const type = typeIcon(node);
   const canEdit = !ghost && !callbacks.readOnly;
   const marker = node.marker !== "" ? <span className="outline-marker">{node.marker}</span> : null;
   // A card color replaces the color of the card kind. The text color follows for contrast.
-  const colorStyle = node.color !== null && !ghost ? { background: node.color, borderColor: node.color, color: textColorOn(node.color) } : undefined;
+  // A bubble makes its own colors from the card color (a gradient), and floats on its own beat (from its ID).
+  const colorStyle = bubble
+    ? ({ ...(node.color !== null ? { "--bubble-color": node.color } : {}), "--bubble-beat": `${-(hashOf(id) % 9000) / 1000}s` } as CSSProperties)
+    : node.color !== null && !ghost
+      ? { background: node.color, borderColor: node.color, color: textColorOn(node.color) }
+      : undefined;
 
   if (!board && !ghost && node.kind === "item") {
     const common = { id, node, selected, editing, title: shownTitle, text: preview, className, style: colorStyle };

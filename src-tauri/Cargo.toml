@@ -1,6 +1,6 @@
 [package]
 name = "inspoboard"
-version = "0.1.0"
+version = "1.0.0"
 description = "Inspoboard: a recursive board of plain-text notes"
 license = "GPL-3.0-or-later"
 edition = "2024"
@@ -25,11 +25,21 @@ notify-debouncer-mini = "0.6"
 # PDF pages drawn natively (pdf_pages.rs). The PDFium library itself is a resource (scripts/fetch-pdfium.mjs).
 pdfium-render = "0.8.37"
 image = { version = "0.25", default-features = false, features = ["png", "tiff"] }
+# Apple Notes text on the clipboard is a keyed archive (a binary property list): clipboard.rs. The same version as Tauri uses.
+plist = "1.10"
+# Plugin import (plugin_install.rs): read and unpack plugin .zip files from disk. No network.
+zip = { version = "9.7.3", default-features = false, features = ["deflate"] }
+# Plugin store (plugin_store.rs): the SHA-256 of a download.
+sha2 = "0.10"
+# Plugin removal: the plugin folder goes to the system trash (the user can put it back).
+trash = "5.4.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Reading images from the system clipboard (clipboard.rs). The same versions as Tauri uses.
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSData", "NSArray"] }
+# Plugin import: the "downloaded from the internet" mark of macOS (com.apple.quarantine).
+xattr = "1.7.0"
 
 [dev-dependencies]
 tempfile = "3"

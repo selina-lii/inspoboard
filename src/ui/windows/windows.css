@@ -245,6 +245,9 @@ span.text-page-title { white-space: normal; overflow-wrap: anywhere; }
 :is(.page-small, .reader-item).kind-text { background: transparent; border-color: transparent; box-shadow: none; color: var(--text); }
 :is(.page-small, .reader-item).kind-text:hover { border-color: var(--border); }
 :is(.page-small, .reader-item).kind-text :is(.page-note-head, .reader-item-head, .icon-button.small, .untitled) { color: var(--text-muted); }
+/* A completed action item: very gray, with white text (as its card on a board). */
+:is(.page-small, .reader-item).kind-todo.todo-completed { background: #9e9e9e; border-color: #9e9e9e; color: #fff; backdrop-filter: none; }
+:is(.page-small, .reader-item).kind-todo.todo-completed :is(.page-note-head, .reader-item-head, .icon-button.small, .untitled) { color: rgba(255, 255, 255, 0.8); }
 .page-small:is(.kind-todo, .kind-flashcard, .kind-quote, .kind-weblink, .kind-text) { min-height: 0; }
 /* A small item with its own color (app/smallFace.tsx smallColorStyle): the color fills it, as a card on a board. A note
    keeps its paper (the color is its stripe), and an action item its film (the color tints it). */

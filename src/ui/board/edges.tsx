@@ -1,5 +1,7 @@
 // Edges from center to center. The edge layer is below the cards, so each card hides
 // the part of the line inside it. The end shapes (caps) sit where the line meets the card edge.
+// A selected card shows its links with a halo: white for the links that go out of it (it is the source), amber for
+// the links that come in (it is the target). Both ends selected: white.
 
 import { BaseEdge, EdgeLabelRenderer, useInternalNode, type Edge, type EdgeProps, type InternalNode } from "@xyflow/react";
 import type { LinkCap } from "../../core/types";
@@ -36,6 +38,8 @@ export function CenterEdge({ id, source, target, label, selected, data, style }:
   const dy = to.cy - from.cy;
   const length = Math.hypot(dx, dy);
   const color = selected ? "var(--accent)" : (data?.color ?? "var(--edge)");
+  const halo = sourceNode.selected ? "out" : targetNode.selected ? "in" : null;
+  const path = `M${fromCenter.x},${fromCenter.y}L${toCenter.x},${toCenter.y}`;
 
   // The caps point out of the line: the end cap points to the target, the start cap to the source.
   const caps =
@@ -48,7 +52,8 @@ export function CenterEdge({ id, source, target, label, selected, data, style }:
 
   return (
     <>
-      <BaseEdge id={id} path={`M${fromCenter.x},${fromCenter.y}L${toCenter.x},${toCenter.y}`} style={style} interactionWidth={14} />
+      {halo !== null && <path className={`edge-halo edge-halo-${halo}`} d={path} />}
+      <BaseEdge id={id} path={path} style={style} interactionWidth={14} />
       {caps}
       {label !== undefined && label !== "" && (
         <EdgeLabelRenderer>

@@ -13,7 +13,7 @@
 import { COMMENT_WIDTH_RANGE } from "../../io/settings";
 import { CheckCheck, ChevronDown, ChevronRight, Globe, MessageSquare, MessageSquarePlus, Reply, RotateCcw, StickyNote, Trash2, Unlink } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode } from "react";
-import { completeItems, createItemOnBoard, createReply, deleteThread, renameItem, setPageAt, setResolved, writeText } from "../../core/actions";
+import { createItemOnBoard, createReply, deleteThread, renameItem, setPageAt, setResolved, writeText } from "../../core/actions";
 import type { ActionContext } from "../../core/actions";
 import { colorInside, createInside, insideEntries, isPageHome, moveInside, moveOut, pointInside, resizeInside, type InsideEntry } from "../../core/inside";
 import { useSizeGrip } from "../app/sizeGrip";
@@ -22,7 +22,7 @@ import type { TextEditorApi } from "../editor/TextEditor";
 import { findQuote } from "../web/savedPages";
 import { linkedPassageRange, linkedPassagesOf } from "../../core/linkEnds";
 import { LinkShadow } from "../app/linkShadow";
-import { shortTime, smallColorStyle, SmallFace, SmallHead } from "../app/smallFace";
+import { shortTime, smallColorStyle, SmallFace, SmallHead, useSmallMenu } from "../app/smallFace";
 import { SmallItemButton, type TextAnchor } from "../app/smallTool";
 import { boardPointAt, pagePointAt } from "../app/boardDrop";
 import { useRunCommand, useSession, useSessionState, useStoreRevision } from "../app/sessionContext";
@@ -182,7 +182,6 @@ export function CommentColumn({ itemId, editorRef }: { itemId: Id; editorRef?: M
             readOnly={readOnly}
             onEdit={(on) => setEditing(on ? part.item.id : null)}
             onDelete={() => runCommand(deleteThread(session.context, part.item.id))}
-            onDone={() => runCommand(completeItems(session.context, [part.item.id]))}
             onOpenUrl={(url) => actions.jumpTo(url, part.item.id)}
             onMove={move(part)}
             onOut={out(part)}
@@ -391,29 +390,30 @@ function UnpointButton({ onUnpoint }: { onUnpoint?: () => void }) {
 
 
 type OutHandler = ((point: { boardId: Id; x: number; y: number }) => void) | undefined;
-type PageSmallProps = { part: Part; editing: boolean; readOnly: boolean; onEdit(on: boolean): void; onDelete(): void; onDone(): void; onOpenUrl(url: string): void; onMove(spot: [number, number]): void; onOut?: OutHandler; onUnpoint?: () => void };
+type PageSmallProps = { part: Part; editing: boolean; readOnly: boolean; onEdit(on: boolean): void; onDelete(): void; onOpenUrl(url: string): void; onMove(spot: [number, number]): void; onOut?: OutHandler; onUnpoint?: () => void };
 
 /** An action item, flashcard, quote, text, or web link in a page: its head moves it; double-click its text to write. */
-function PageSmall({ part, editing, readOnly, onEdit, onDelete, onDone, onOpenUrl, onMove, onOut, onUnpoint }: PageSmallProps) {
+function PageSmall({ part, editing, readOnly, onEdit, onDelete, onOpenUrl, onMove, onOut, onUnpoint }: PageSmallProps) {
   const session = useSession();
   const runCommand = useRunCommand();
   const mover = useMove(readOnly, onMove, onOut);
   const body = session.store.get("texts", part.item.id)?.body ?? "";
   const url = part.item.url;
+  const smallMenu = useSmallMenu(part.view, part.item);
   return (
-    <div className={`page-note page-small small-item kind-${part.view}${part.color !== null ? " custom-color" : ""}${mover.dragging ? " dragging" : ""}`} style={{ ...mover.style, ...smallColorStyle(part.color) }}>
+    <div onContextMenu={smallMenu.onContextMenu} className={`page-note page-small small-item kind-${part.view}${part.view === "todo" && part.item.completed !== undefined ? " todo-completed" : ""}${part.color !== null ? " custom-color" : ""}${mover.dragging ? " dragging" : ""}`} style={{ ...mover.style, ...smallColorStyle(part.color) }}>
       <div className={`page-note-head${readOnly ? "" : " movable"}`} onPointerDown={mover.onPointerDown}>
         <SmallHead
           view={part.view}
           item={part.item}
           readOnly={readOnly}
           onDelete={onDelete}
-          onDone={onDone}
           onUnpoint={onUnpoint}
           color={part.color}
           onColor={part.entry === null ? undefined : (color) => runCommand(colorInside(session.context, part.entry!, color))}
         />
       </div>
+      {smallMenu.menu}
       {url !== undefined && url !== "" && (
         <button className="comment-link" data-tip={url} onClick={() => onOpenUrl(url)}>
           <Globe size={12} />

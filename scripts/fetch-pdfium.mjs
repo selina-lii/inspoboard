@@ -1,7 +1,7 @@
 // Gets the PDFium library (the PDF engine of Chrome; BSD license) for this computer into src-tauri/pdfium/, for the
 // app build (SPEC 7.8, 9). Build time only: the app itself makes no network request. A pinned version with its
 // SHA-256 (from the release page of bblanchon/pdfium-binaries). Nothing to do if the library is there.
-// Run by `npm run dev` and `npm run build` (predev, prebuild).
+// Run by `npm run dev` and `npm run build` (predev, prebuild). A universal Mac build: PDFIUM_TARGET=universal.
 
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -20,28 +20,39 @@ const BUILDS = {
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const target = join(root, "src-tauri/pdfium");
-const build = BUILDS[`${process.platform}-${process.arch}`];
-if (build === undefined) {
+// PDFIUM_TARGET=universal (scripts/release.mjs --universal): one library for Apple silicon and Intel Macs (lipo).
+const universal = process.env.PDFIUM_TARGET === "universal";
+const builds = universal ? [BUILDS["darwin-arm64"], BUILDS["darwin-x64"]] : [BUILDS[`${process.platform}-${process.arch}`]];
+if (builds[0] === undefined) {
   console.log(`fetch-pdfium: no PDFium build for ${process.platform}-${process.arch}; PDFs draw with pdf.js.`);
   process.exit(0);
 }
-const library = join(target, build.file.split("/").pop());
-if (existsSync(library)) process.exit(0);
+const library = join(target, builds[0].file.split("/").pop());
+const archs = () => execFileSync("lipo", ["-archs", library], { encoding: "utf8" }).trim().split(/\s+/);
+if (existsSync(library) && (process.platform !== "darwin" || (universal ? archs().length === 2 : archs().length === 1))) process.exit(0);
 
-const url = `https://github.com/bblanchon/pdfium-binaries/releases/download/${RELEASE}/${build.asset}`;
-console.log(`fetch-pdfium: ${url}`);
-const response = await fetch(url);
-if (!response.ok) throw new Error(`fetch-pdfium: download failed (${response.status}).`);
-const bytes = Buffer.from(await response.arrayBuffer());
-const hash = createHash("sha256").update(bytes).digest("hex");
-if (hash !== build.sha256) throw new Error(`fetch-pdfium: the file is not the pinned build (SHA-256 ${hash}).`);
 const folder = mkdtempSync(join(tmpdir(), "pdfium-"));
 try {
-  writeFileSync(join(folder, build.asset), bytes);
-  execFileSync("tar", ["-xzf", join(folder, build.asset), "-C", folder]);
+  const parts = [];
+  for (const build of builds) {
+    const url = `https://github.com/bblanchon/pdfium-binaries/releases/download/${RELEASE}/${build.asset}`;
+    console.log(`fetch-pdfium: ${url}`);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`fetch-pdfium: download failed (${response.status}).`);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    if (hash !== build.sha256) throw new Error(`fetch-pdfium: the file is not the pinned build (SHA-256 ${hash}).`);
+    const part = join(folder, build.asset.replace(".tgz", ""));
+    mkdirSync(part);
+    writeFileSync(join(part, build.asset), bytes);
+    execFileSync("tar", ["-xzf", join(part, build.asset), "-C", part]);
+    parts.push(part);
+  }
   mkdirSync(target, { recursive: true });
-  copyFileSync(join(folder, build.file), library);
-  copyFileSync(join(folder, "LICENSE"), join(target, "LICENSE-pdfium.txt"));
+  rmSync(library, { force: true });
+  if (parts.length === 1) copyFileSync(join(parts[0], builds[0].file), library);
+  else execFileSync("lipo", ["-create", "-output", library, ...parts.map((part) => join(part, builds[0].file))]);
+  copyFileSync(join(parts[0], "LICENSE"), join(target, "LICENSE-pdfium.txt"));
   console.log(`fetch-pdfium: ${library}`);
 } finally {
   rmSync(folder, { recursive: true, force: true });

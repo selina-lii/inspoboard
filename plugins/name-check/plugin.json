@@ -1,0 +1,15 @@
+{
+  "protocol": 2,
+  "id": "name-check",
+  "title": "Name check",
+  "version": "0.1.0",
+  "exec": "inspoboard-name-check",
+  "lab": true,
+  "summary": "What a word or name means, or sounds like, in the languages of the world: rude and unlucky meanings first.",
+  "description": "Type a word or a name in Latin letters. It looks it up in Wiktionary (all languages, the forms with accents and tones, Chinese pinyin and Japanese romaji readings, and words spelled almost the same) and in the slang list of Urban Dictionary. The results go by score: how close the match is, how many people speak the language, and if the meaning can offend. Only the word that you type goes online.",
+  "data": "input-only",
+  "network": { "hosts": ["en.wiktionary.org", "api.urbandictionary.com"], "why": "Looks up the word that you type in Wiktionary and in Urban Dictionary. Nothing else leaves the computer." },
+  "tools": ["check"],
+  "author": "Inspoboard",
+  "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/name-check"
+}

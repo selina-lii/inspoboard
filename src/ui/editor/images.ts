@@ -7,10 +7,12 @@
 //   Drag the handle at the right edge or the bottom-right corner of an image to change it. The image keeps its shape.
 // - Place: the alt text can end with "|left" or "|right" (after the width): ![sky|320|right](images/sky.png). The
 //   image floats at that side and the next lines of text go beside it. Right-click the image to set it.
+// - A click on an image shows it large in the image viewer (app/ImageViewer.tsx): zoom and move.
 
 import { syntaxTree } from "@codemirror/language";
 import { Facet, type EditorState, type Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import { viewImage } from "../app/ImageViewer";
 
 /** Gives an object URL for a vault image path ("images/<name>"). */
 export type ImageSource = (path: string) => Promise<string>;
@@ -94,6 +96,12 @@ class ImageWidget extends WidgetType {
     image.draggable = false;
     if (width !== null) image.style.width = `${width}px`;
     image.onload = () => view.requestMeasure();
+    // A click shows the image large. The editor ignores the press (see ignoreEvent): the cursor stays.
+    image.addEventListener("click", (event) => {
+      if (event.button !== 0 || image.src === "") return;
+      event.preventDefault();
+      viewImage({ src: image.src, alt });
+    });
     frame.appendChild(image);
     box.appendChild(frame);
     if (!view.state.readOnly) {
@@ -150,9 +158,18 @@ class ImageWidget extends WidgetType {
   }
 
   override ignoreEvent(event: Event): boolean {
-    // The editor does not handle a drag on a handle (no text selection).
-    return event.target instanceof Element && event.target.classList.contains("cm-md-image-handle");
+    // The editor does not handle a drag on a handle (no text selection), or a press on the picture (it opens the viewer).
+    if (!(event.target instanceof Element)) return false;
+    if (event.target.classList.contains("cm-md-image-handle")) return true;
+    return event.target.tagName === "IMG" && (event.type === "mousedown" || event.type === "click") && (event as MouseEvent).button === 0;
   }
+}
+
+/** The loaded picture under a right-click, for "View image", or null. */
+export function pictureAtEvent(view: EditorView, event: MouseEvent): { src: string; alt: string } | null {
+  const box = event.target instanceof Element ? event.target.closest(".cm-md-image") : null;
+  const image = box instanceof HTMLElement && view.contentDOM.contains(box) ? box.querySelector("img") : null;
+  return image === null || image.src === "" ? null : { src: image.src, alt: image.alt };
 }
 
 /** The image of a right-click on its picture, or null. */

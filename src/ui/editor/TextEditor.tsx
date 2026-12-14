@@ -7,10 +7,11 @@ import { defaultKeymap, history, indentWithTab, redo, undo, undoDepth } from "@c
 import { sendToBench } from "../app/LinkBench";
 import { reportPassage } from "../app/passages";
 import { markdown } from "@codemirror/lang-markdown";
+import { Strikethrough } from "@lezer/markdown";
 import { Annotation, EditorState } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { Transaction } from "@codemirror/state";
-import { Link2, Plus } from "lucide-react";
+import { FolderOpen, Link2, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { writeText } from "../../core/actions";
 import type { Id } from "../../core/types";
@@ -25,13 +26,16 @@ import { ContextMenu, type MenuRequest } from "../app/ContextMenu";
 import { useJump, useWorkspaceActions, type WorkspaceActions } from "../app/workspaceActions";
 import { useSpeech } from "../plugins/speech";
 import { formattingKeys } from "./formatting";
-import { editorTheme, flashField, linkTargetAt, livePreview, setFlash, webUrlAt } from "./livePreview";
+import { editorTheme, flashField, linkTargetAt, livePreview, setFlash, vaultUrlAt, webUrlAt } from "./livePreview";
+import { folderName, vaultLinkMarkdown } from "../../core/vaultLinks";
 import { useWebPages } from "../web/WebPages";
 import { Download, Globe, MessageSquarePlus, RefreshCw } from "lucide-react";
 import { cursorOf, rememberCursor, rememberSelection } from "./selections";
 import { markAt, markField, markTheme, setMarkRanges } from "./marks";
 import { spacerField } from "./spacers";
-import { imageAlt, imageAtEvent, imageInput, imageMarkdown, imagePreview, imageSource, insertImageMarkdown, placeImage } from "./images";
+import { richClipboard } from "./richClipboard";
+import { imageAlt, imageAtEvent, imageInput, imageMarkdown, imagePreview, imageSource, insertImageMarkdown, pictureAtEvent, placeImage } from "./images";
+import { viewImage } from "../app/ImageViewer";
 import { FILE_DROP, type FileDrop } from "../app/fileDrop";
 import { linkCard } from "./linkCard";
 import { formulaNotesField, setFormulaNotes } from "./formulaNotes";
@@ -45,12 +49,15 @@ import { describeTarget } from "../app/textLinks";
 import { t } from "../i18n/i18n";
 import { urlOf } from "../app/vaultImages";
 import { ScribbleLayer, useMarks } from "../windows/marks";
-import { Highlighter, Eraser } from "lucide-react";
+import { Highlighter, Eraser, Maximize2 } from "lucide-react";
 
 /** Marks a transaction that came from the store. It must not go back to the store. */
 const fromStore = Annotation.define<boolean>();
 
 /** Functions that a parent can call, for example from a tool bar button. */
+/** How long the yellow mark of a jump (a search result, a link) stays (ms). */
+const JUMP_MARK_MS = 1500;
+
 export type TextEditorApi = {
   linkSelection(): void;
   focus(): void;
@@ -89,6 +96,8 @@ export function TextEditor({ itemId, readOnly, apiRef, autoFocus, onLayout }: Pr
   web.current = useWebPages();
   const runCommand = useRunCommand();
   const userName = useSessionState().settings.userName;
+  const keepPasteFormat = useRef(true);
+  keepPasteFormat.current = useSessionState().settings.keepPasteFormat;
   /** Selected text: "Comment" and "Add URL…". */
   const selectionEntries = useRef<(view: EditorView) => MenuRequest["entries"]>(() => []);
   selectionEntries.current = (view) => {
@@ -134,10 +143,13 @@ export function TextEditor({ itemId, readOnly, apiRef, autoFocus, onLayout }: Pr
   };
   const showMenu = useRef<(view: EditorView, x: number, y: number, at?: number) => boolean>(() => false);
   showMenu.current = (view, x, y, at) => {
-    const links = linkMenu(view, itemId, actions.current);
+    // ⌘K (no position) also offers a vault link at the cursor; a right-click only for selected text.
+    const links = linkMenu(view, itemId, actions.current, at === undefined);
     const url = at === undefined ? null : webUrlAt(view.state, at);
     const pages = url === null || web.current === null ? [] : webMenu(url, web.current);
-    const entries = [...pages, ...links, ...selectionEntries.current(view)];
+    const vault = at === undefined ? null : vaultUrlAt(view.state, at);
+    const vaults = vault === null ? [] : [{ label: "Open the linked vault", icon: <FolderOpen size={14} />, onSelect: () => actions.current.openVaultLink(vault) }];
+    const entries = [...vaults, ...pages, ...links, ...selectionEntries.current(view)];
     if (entries.length === 0) return false;
     setMenu({ x, y, entries });
     return true;
@@ -182,7 +194,8 @@ export function TextEditor({ itemId, readOnly, apiRef, autoFocus, onLayout }: Pr
             ...defaultKeymap,
             indentWithTab,
           ]),
-          markdown(),
+          // ~~Strikethrough~~ (GitHub Markdown): a paste from Apple Notes or a web page can have it.
+          markdown({ extensions: [Strikethrough] }),
           livePreview,
           // A link to an item: a hover card with its name, place, and passage, and a "Go to" button.
           linkCard(
@@ -205,6 +218,12 @@ export function TextEditor({ itemId, readOnly, apiRef, autoFocus, onLayout }: Pr
             () => session.pasteImages(),
             (message) => setImageError(`The image could not be added: ${message}`),
           ),
+          // After the images: an image paste goes in as an image.
+          richClipboard({
+            keepFormat: () => keepPasteFormat.current,
+            notesText: () => session.clipboardNotesText(),
+            write: (plain, html, notes) => session.writeClipboardText(plain, html, notes),
+          }),
           flashField,
           markField,
           markTheme,
@@ -281,6 +300,13 @@ export function TextEditor({ itemId, readOnly, apiRef, autoFocus, onLayout }: Pr
               }
               if (!(event.metaKey || event.ctrlKey) || event.button !== 0) return false;
               const position = editorView.posAtCoords({ x: event.clientX, y: event.clientY });
+              // A link to a different vault: that vault opens (or a message says why the link does not work).
+              const vault = position === null ? null : vaultUrlAt(editorView.state, position);
+              if (vault !== null) {
+                event.preventDefault();
+                actions.current.openVaultLink(vault);
+                return true;
+              }
               const url = position === null ? null : webUrlAt(editorView.state, position);
               if (url !== null && web.current !== null) {
                 event.preventDefault();
@@ -299,19 +325,26 @@ export function TextEditor({ itemId, readOnly, apiRef, autoFocus, onLayout }: Pr
               // macOS: Ctrl+click is also a right-click. On a link it only follows the link (mousedown did it): no menu.
               if (event.ctrlKey && !event.metaKey) {
                 const position = editorView.posAtCoords({ x: event.clientX, y: event.clientY });
-                if (position !== null && (webUrlAt(editorView.state, position) !== null || linkTargetAt(editorView.state, position) !== null)) {
+                if (position !== null && (webUrlAt(editorView.state, position) !== null || linkTargetAt(editorView.state, position) !== null || vaultUrlAt(editorView.state, position) !== null)) {
                   event.preventDefault();
                   return true;
                 }
               }
-              // On an image: its place (on its own lines, or at a side with the text beside it).
+              // On an image: view it large; its place (on its own lines, or at a side with the text beside it).
+              const picture = pictureAtEvent(editorView, event);
               const image = editorView.state.readOnly ? null : imageAtEvent(editorView, event);
+              if (picture !== null && image === null) {
+                event.preventDefault();
+                setMenu({ x: event.clientX, y: event.clientY, entries: [{ label: "View image", icon: <Maximize2 size={14} />, onSelect: () => viewImage(picture) }] });
+                return true;
+              }
               if (image !== null) {
                 event.preventDefault();
                 setMenu({
                   x: event.clientX,
                   y: event.clientY,
                   entries: [
+                    ...(picture !== null ? [{ label: "View image", icon: <Maximize2 size={14} />, onSelect: () => viewImage(picture) }, { kind: "separator" as const }] : []),
                     {
                       kind: "choices",
                       label: "Place",
@@ -354,9 +387,10 @@ export function TextEditor({ itemId, readOnly, apiRef, autoFocus, onLayout }: Pr
       event.stopPropagation();
       if (view.state.readOnly) return;
       const { paths, x, y } = (event as CustomEvent<FileDrop>).detail;
-      const images = paths.filter((path) => /\.(png|jpe?g|gif|webp)$/i.test(path));
+      // HEIC photos (iPhone) become JPEG in the backend.
+      const images = paths.filter((path) => /\.(png|jpe?g|gif|webp|heic|heif)$/i.test(path));
       if (images.length === 0) {
-        if (paths.length > 0) setImageError("Only PNG, JPEG, GIF, or WebP images can be dropped into a text.");
+        if (paths.length > 0) setImageError("Only PNG, JPEG, GIF, WebP, or HEIC images can be dropped into a text.");
         return;
       }
       // The nearest text position: a drop beside or below the text goes to the nearest line.
@@ -469,7 +503,8 @@ export function TextEditor({ itemId, readOnly, apiRef, autoFocus, onLayout }: Pr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [passagesKey, scrollHost, revision]);
 
-  // A jump to this item: mark the range in yellow, select it, and scroll to it.
+  // A jump to this item: mark the range in yellow, select it, and scroll to it. After a moment the mark goes, and the
+  // selection becomes the cursor at the start of the range (nothing stays marked).
   useEffect(() => {
     const view = viewRef.current;
     if (jump === null || view === null) return;
@@ -477,6 +512,20 @@ export function TextEditor({ itemId, readOnly, apiRef, autoFocus, onLayout }: Pr
     const from = Math.min(jump.from, length);
     const to = Math.min(Math.max(jump.to, from), length);
     view.dispatch({ effects: [setFlash.of({ from, to }), EditorView.scrollIntoView(from, { y: "center" })], selection: { anchor: from, head: to } });
+    let done = false;
+    const unmark = () => {
+      if (done) return;
+      done = true;
+      const main = view.state.selection.main;
+      const same = main.from === from && main.to === to;
+      view.dispatch({ effects: setFlash.of(null), ...(same ? { selection: { anchor: from } } : {}) });
+    };
+    const timer = window.setTimeout(unmark, JUMP_MARK_MS);
+    // The jump ends early (the request is cleared, or a new jump): the mark goes now.
+    return () => {
+      window.clearTimeout(timer);
+      if (viewRef.current === view && view.dom.isConnected) unmark();
+    };
   }, [jump]);
 
   return (
@@ -500,15 +549,26 @@ export function TextEditor({ itemId, readOnly, apiRef, autoFocus, onLayout }: Pr
  * The "Create link to…" entries for the selected text. None if no text is selected.
  * The selection must be on one line and must not contain "]" (a Markdown link label).
  */
-function linkMenu(view: EditorView, itemId: Id, actions: WorkspaceActions): MenuRequest["entries"] {
+function linkMenu(view: EditorView, itemId: Id, actions: WorkspaceActions, atCursor = false): MenuRequest["entries"] {
   if (view.state.readOnly) return [];
   const range = view.state.selection.main;
   const label = view.state.sliceDoc(range.from, range.to);
+  // A link to a different vault (SPEC 2.3): the selected text becomes its label (no selection: the folder name).
+  const linkVault = async () => {
+    const link = await actions.chooseVaultLink();
+    // The text may have changed while the folder dialog was open: then nothing changes.
+    if (link === null || !view.dom.isConnected || view.state.sliceDoc(range.from, range.to) !== label) return;
+    view.dispatch({ changes: { from: range.from, to: range.to, insert: vaultLinkMarkdown(label === "" ? folderName(link.folder) : label, link) }, userEvent: "input" });
+    view.focus();
+  };
+  const vault = { label: label === "" ? "Insert link to a different vault…" : "Create link to a different vault…", icon: <FolderOpen size={14} />, onSelect: () => void linkVault() };
+  if (label === "") return atCursor ? [vault] : [];
   if (label.trim() === "" || label.includes("\n") || label.includes("]")) return [];
   const create = (mode: "new" | "existing") => () => actions.createTextLink({ sourceId: itemId, label, from: range.from, to: range.to, mode });
   return [
     { label: "Create link to a new page", icon: <Plus size={14} />, onSelect: create("new") },
     { label: "Create link to an existing item…", icon: <Link2 size={14} />, onSelect: create("existing") },
+    vault,
   ];
 }
 

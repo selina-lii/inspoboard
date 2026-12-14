@@ -48,10 +48,17 @@ export function withTrashMarks(context: ActionContext, rootId: Id, command: Comm
     if (cardsBefore.length > 0 && cardsAfter.length === 0) {
       const last = cardsBefore.find((place) => place.ref !== true) ?? cardsBefore[0]!;
       next = { ...current, trashed: context.now(), trashedFrom: { board: last.from, x: last.x, y: last.y, w: last.w, h: last.h, view: last.view } };
-    } else if (cardsAfter.length > 0 && (current.trashed !== undefined || current.trashedFrom !== undefined)) {
+      // A completed action item that loses its last card: it goes to the trash, as other items.
+      delete next.completed;
+      delete next.completedInside;
+    } else if (cardsBefore.length === 0 && cardsAfter.length > 0 && (current.trashed !== undefined || current.trashedFrom !== undefined || current.completed !== undefined || current.completedInside !== undefined)) {
+      // Back on a board: no longer in the trash, nor in the list of completed action items without a card (older
+      // versions of "Done" removed the cards).
       next = { ...current };
       delete next.trashed;
       delete next.trashedFrom;
+      delete next.completed;
+      delete next.completedInside;
     }
     if (next === null) continue;
     if (itemAfter.has(itemId)) changed.set(itemId, next);
@@ -96,11 +103,14 @@ function isAttached(store: Store, item: ItemRecord): boolean {
   return item.on !== undefined && store.has("items", item.on);
 }
 
-/** The items in the trash: the most recent first, then the older ones (no time) by their last change. */
+/**
+ * The items in the trash: the most recent first, then the older ones (no time) by their last change. Completed action
+ * items are not in it: they are in "Completed action items" (completed.ts).
+ */
 export function trashEntries(context: { store: Store; graph: GraphIndex }, rootId: Id): TrashEntry[] {
   const entries = context.graph.unplacedItems(rootId).flatMap((itemId) => {
     const item = context.store.get("items", itemId);
-    return item === undefined ? [] : [{ item, entry: { itemId, trashed: item.trashed ?? null, from: item.trashedFrom ?? null } }];
+    return item === undefined || item.completed !== undefined ? [] : [{ item, entry: { itemId, trashed: item.trashed ?? null, from: item.trashedFrom ?? null } }];
   });
   const key = ({ item }: { item: ItemRecord }) => item.trashed ?? "";
   const changed = ({ item }: { item: ItemRecord }) => item.modified ?? item.created;

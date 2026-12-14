@@ -10,6 +10,15 @@ const SessionContext = createContext<Session | null>(null);
 
 export const SessionProvider = SessionContext.Provider;
 
+/** Vault actions that close the session and open the vault again (the app root gives them). */
+export type VaultControl = {
+  /** Loads a backup into the vault (the user confirmed). The data before it becomes a new backup. */
+  restoreBackup(name: string): Promise<void>;
+};
+const VaultControlContext = createContext<VaultControl | null>(null);
+export const VaultControlProvider = VaultControlContext.Provider;
+export const useVaultControl = (): VaultControl | null => useContext(VaultControlContext);
+
 /**
  * A change of the commands of one part of the UI, before they run: `after` runs when the command ran.
  * The board area uses it for processing maps (SPEC 7.16: copy on write).

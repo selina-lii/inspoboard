@@ -1,0 +1,61 @@
+# Builds the release downloads (scripts/release.mjs) for macOS (one build for Apple silicon and Intel).
+# Start it by hand (Actions tab → Release → Run workflow): the files are in the run's artifacts.
+# A pushed tag v* (for example v1.0.0) also makes a draft GitHub release with the files: check it, then publish it.
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            args: --universal
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+          # Windows: not released for now. To add it again:
+          # - os: windows-latest
+          #   args: ""
+          #   targets: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # The version of src-tauri/rust-toolchain.toml (the app), and the default one (the plugins).
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.0"
+          targets: ${{ matrix.targets }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+      - run: npm ci
+      - run: node scripts/release.mjs ${{ matrix.args }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inspoboard-${{ matrix.os }}
+          path: |
+            release/*/*.dmg
+            release/*/*.zip
+            release/*/*.exe
+            release/*/*.msi
+            release/*/manifest.json
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            release/*/*.dmg
+            release/*/*.zip
+            release/*/*.exe
+            release/*/*.msi

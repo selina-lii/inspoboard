@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::history::{self, SnapshotInfo};
 use crate::vault_fs::{self, VaultFile};
@@ -75,6 +75,11 @@ impl AppState {
         if let Ok(mut vaults) = self.vault.lock() {
             vaults.retain(|_, vault| vault.window != window);
         }
+    }
+
+    /// The folders of the open vaults (plugin folder grants must not write in them: plugin_folders.rs).
+    pub fn open_roots(&self) -> Vec<PathBuf> {
+        self.vault.lock().map(|vaults| vaults.keys().cloned().collect()).unwrap_or_default()
     }
 
     /// The window that shows a vault, if one does.
@@ -187,27 +192,58 @@ pub fn close_vault(window: tauri::Window, state: State<'_, AppState>) -> Result<
 }
 
 /// A new app window. `path`: the vault that it opens (else it asks for one). A vault that a window shows already
-/// does not open again: that window comes to the front.
+/// does not open again: that window comes to the front. `item`: the item to show there (a vault link).
 #[tauri::command]
-pub fn open_vault_window(app: AppHandle, state: State<'_, AppState>, path: Option<String>) -> Result<(), String> {
+pub fn open_vault_window(app: AppHandle, state: State<'_, AppState>, path: Option<String>, item: Option<String>) -> Result<(), String> {
     if let Some(path) = &path {
-        if focus_other(&app, &state, &vault_root(path)?, "") {
-            return Ok(());
+        let root = vault_root(path)?;
+        if let Some(other) = state.window_of(&root) {
+            if let Some(shown) = app.get_webview_window(&other) {
+                let _ = shown.unminimize();
+                let _ = shown.set_focus();
+                if let Some(item) = &item {
+                    let _ = app.emit_to(other.as_str(), "jump-to-item", item.clone());
+                }
+                return Ok(());
+            }
         }
     }
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
     let label = format!("vault-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     let preset = serde_json::to_string(&path).map_err(|error| error.to_string())?;
+    let jump = serde_json::to_string(&item).map_err(|error| error.to_string())?;
     tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App("index.html".into()))
         .title("Inspoboard")
         .inner_size(1280.0, 800.0)
         .min_inner_size(640.0, 400.0)
         .background_color(tauri::window::Color(0x1c, 0x1c, 0x1e, 0xff))
-        // The window reads its vault at startup (App.tsx).
-        .initialization_script(format!(r"window.__INSPOBOARD_VAULT__ = {preset};"))
+        // The window reads its vault (and the item to show) at startup (App.tsx, Workspace.tsx).
+        .initialization_script(format!(r"window.__INSPOBOARD_VAULT__ = {preset}; window.__INSPOBOARD_JUMP__ = {jump};"))
         .build()
         .map_err(|error| format!("New window: {error}"))?;
     Ok(())
+}
+
+/// What a vault link finds at its folder: the folder is there, and the ID of the root board of the vault in it
+/// (from vault.json; none if the folder holds no vault).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultInfo {
+    found: bool,
+    root: Option<String>,
+}
+
+#[tauri::command]
+pub fn vault_info(path: String) -> VaultInfo {
+    let folder = Path::new(&path);
+    if !folder.is_dir() {
+        return VaultInfo { found: false, root: None };
+    }
+    let root = fs::read_to_string(folder.join("vault.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|meta| meta.get("root")?.as_str().map(str::to_string));
+    VaultInfo { found: true, root }
 }
 
 /// Writes or trashes files in the given order. Stops at the first error.
@@ -245,10 +281,14 @@ pub fn snapshot(app: AppHandle, state: State<'_, AppState>, root: String, messag
 
 /// Copies the vault data into `<vault>/.backup/<time>/` (see backup.rs).
 #[tauri::command(async)]
-pub fn backup_vault(app: AppHandle, state: State<'_, AppState>, root: String) -> Result<crate::backup::BackupInfo, String> {
+pub fn backup_vault(app: AppHandle, state: State<'_, AppState>, root: String, reason: Option<String>) -> Result<crate::backup::BackupInfo, String> {
     let mut slot = state.vault.lock().map_err(|_| "Internal lock error.".to_string())?;
     let vault = ensure_open(&app, &mut slot, &root)?;
-    crate::debug_log::timed("vault", "Backup", 0, || crate::backup::backup(&vault.root))
+    match reason.as_deref() {
+        None => crate::debug_log::timed("vault", "Backup", 0, || crate::backup::backup(&vault.root)),
+        Some("import") => crate::debug_log::timed("vault", "Backup before import", 0, || crate::backup::backup_before_import(&vault.root)),
+        Some(other) => Err(format!("\"{other}\" is not a backup reason.")),
+    }
 }
 
 /// The backups of the vault (backup menu), the newest first.
@@ -268,6 +308,29 @@ pub fn delete_backup(app: AppHandle, state: State<'_, AppState>, root: String, n
         return Err("The vault is read-only: a different Inspoboard window has it open.".to_string());
     }
     crate::backup::delete(&vault.root, &name)
+}
+
+/// Renames one backup folder (a label after its time).
+#[tauri::command(async)]
+pub fn rename_backup(app: AppHandle, state: State<'_, AppState>, root: String, from: String, to: String) -> Result<(), String> {
+    let mut slot = state.vault.lock().map_err(|_| "Internal lock error.".to_string())?;
+    let vault = ensure_open(&app, &mut slot, &root)?;
+    if vault.read_only {
+        return Err("The vault is read-only: a different Inspoboard window has it open.".to_string());
+    }
+    crate::backup::rename(&vault.root, &from, &to)
+}
+
+/// Loads a backup into the vault (the user confirmed, and the app closed the vault first). The data before it becomes
+/// a new backup: its info comes back.
+#[tauri::command(async)]
+pub fn restore_backup(app: AppHandle, state: State<'_, AppState>, root: String, name: String) -> Result<crate::backup::BackupInfo, String> {
+    let mut slot = state.vault.lock().map_err(|_| "Internal lock error.".to_string())?;
+    let vault = ensure_open(&app, &mut slot, &root)?;
+    if vault.read_only {
+        return Err("The vault is read-only: a different Inspoboard window has it open.".to_string());
+    }
+    crate::debug_log::timed("vault", "Restore backup", 0, || crate::backup::restore(&vault.root, &name))
 }
 
 #[tauri::command(async)]
@@ -290,6 +353,53 @@ pub fn startup_vault() -> Option<String> {
     None
 }
 
+/// The folder that "New vault" suggests: Documents (a development build: the test data folder).
+#[tauri::command]
+pub fn default_vault_location(app: AppHandle) -> Option<String> {
+    #[cfg(debug_assertions)]
+    let folder = {
+        let _ = &app;
+        dev_data_folder().ok()
+    };
+    #[cfg(not(debug_assertions))]
+    let folder = app.path().document_dir().ok().or_else(|| app.path().home_dir().ok());
+    folder.map(|folder| folder.to_string_lossy().to_string())
+}
+
+/// Makes the folder of a new vault, `<parent>/<name>`, and returns its path. An empty folder of that name is used
+/// as it is. A folder with files in it is never used: the user opens it with "Open vault…".
+#[tauri::command]
+pub fn create_vault_folder(parent: String, name: String) -> Result<String, String> {
+    let folder = new_vault_folder(Path::new(&parent), &name)?;
+    Ok(folder.to_string_lossy().to_string())
+}
+
+fn new_vault_folder(parent: &Path, name: &str) -> Result<PathBuf, String> {
+    let name = name.trim();
+    if name.is_empty() || name == "." || name == ".." || name.chars().any(|c| c.is_control() || r#"/\:*?"<>|"#.contains(c)) {
+        return Err(format!("\"{name}\" cannot be a folder name. Do not use / \\ : * ? \" < > |."));
+    }
+    let parent = fs::canonicalize(parent).map_err(|error| vault_fs::describe(parent, error))?;
+    if !parent.is_dir() {
+        return Err(format!("{} is not a folder.", parent.display()));
+    }
+    check_allowed(&parent)?;
+    let folder = parent.join(name);
+    if folder.exists() {
+        let empty = folder.is_dir()
+            && fs::read_dir(&folder)
+                .map_err(|error| vault_fs::describe(&folder, error))?
+                .flatten()
+                .all(|entry| entry.file_name() == ".DS_Store");
+        if !empty {
+            return Err(format!("There is a folder \"{name}\" there already, with files in it. Choose a different name, or open it with \"Open vault…\"."));
+        }
+        return Ok(folder);
+    }
+    fs::create_dir(&folder).map_err(|error| vault_fs::describe(&folder, error))?;
+    Ok(folder)
+}
+
 /// Earlier versions kept the last vault path in the app config folder. Remove that file.
 pub fn remove_legacy_memory(app: &AppHandle) {
     if let Ok(folder) = app.path().app_config_dir() {
@@ -302,23 +412,41 @@ const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 const IMAGES_FOLDER: &str = "images";
 /// The largest image that the app copies into a vault.
 const MAX_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
+/// Video files that a board background can use (a moving wallpaper). They go into `images/` too.
+const VIDEO_EXTENSIONS: [&str; 4] = ["mp4", "m4v", "mov", "webm"];
+/// The largest background video. The history keeps a copy of each file in `images/`, so videos stay small.
+const MAX_VIDEO_BYTES: u64 = 200 * 1024 * 1024;
 
 /// A safe vault path for an image: `images/<name>` with an image extension and no other folders.
 pub fn image_path(relative: &str) -> Option<&str> {
+    vault_file_path(relative, &IMAGE_EXTENSIONS)
+}
+
+/// The file name of a background video of the vault ("images/<name>.mp4"), or None.
+pub fn video_path(relative: &str) -> Option<&str> {
+    vault_file_path(relative, &VIDEO_EXTENSIONS)
+}
+
+fn vault_file_path<'a>(relative: &'a str, extensions: &[&str]) -> Option<&'a str> {
     let name = relative.strip_prefix("images/")?;
     let valid_name = !name.is_empty() && !name.starts_with('.') && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
     let extension = name.rsplit_once('.')?.1.to_ascii_lowercase();
-    (valid_name && IMAGE_EXTENSIONS.contains(&extension.as_str())).then_some(name)
+    (valid_name && extensions.contains(&extension.as_str())).then_some(name)
 }
 
 /// The vault name of an image: its file name (simple characters only) and a hash of its content.
 /// The same image gives the same name, so a second import does not make a copy.
 pub fn image_name(source: &Path, bytes: &[u8]) -> Result<String, String> {
-    use std::hash::{Hash, Hasher};
     let extension = source.extension().map(|value| value.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     if !IMAGE_EXTENSIONS.contains(&extension.as_str()) {
         return Err(format!("Use a PNG, JPEG, GIF, or WebP image, not \"{}\".", source.display()));
     }
+    Ok(content_name(source, &extension, bytes))
+}
+
+/// The vault name of a file: its file name (simple characters only), a hash of its content, and its extension.
+fn content_name(source: &Path, extension: &str, bytes: &[u8]) -> String {
+    use std::hash::{Hash, Hasher};
     let stem: String = source
         .file_stem()
         .map(|value| value.to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).take(40).collect())
@@ -326,7 +454,7 @@ pub fn image_name(source: &Path, bytes: &[u8]) -> Result<String, String> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     bytes.hash(&mut hasher);
     let stem = if stem.trim_matches('-').is_empty() { "image".to_string() } else { stem };
-    Ok(format!("{stem}-{:016x}.{extension}", hasher.finish()))
+    format!("{stem}-{:016x}.{extension}", hasher.finish())
 }
 
 /// Copies an image file into `images/` of the vault. Returns its vault path, for example "images/sky-1a2b….png".
@@ -342,14 +470,69 @@ pub fn import_image(app: AppHandle, state: State<'_, AppState>, root: String, so
     if size > MAX_IMAGE_BYTES {
         return Err("The image is larger than 50 MB.".to_string());
     }
-    let bytes = fs::read(&source).map_err(|error| vault_fs::describe(&source, error))?;
+    let (source, bytes) = readable_image(&vault.root, &source)?;
     store_image(&vault.root, &source, &bytes)
+}
+
+/// Photos from an iPhone or a Mac camera (HEIC). The app keeps them as JPEG: web views and other apps read JPEG.
+const HEIC_EXTENSIONS: [&str; 2] = ["heic", "heif"];
+
+/// The bytes of an image file to store: a HEIC photo becomes JPEG (its name then ends in ".jpg"); other files stay as
+/// they are. macOS converts the photo (the system tool `sips`, no network). The orientation of the photo stays.
+fn readable_image(root: &Path, source: &Path) -> Result<(PathBuf, Vec<u8>), String> {
+    let extension = source.extension().map(|value| value.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if !HEIC_EXTENSIONS.contains(&extension.as_str()) {
+        let bytes = fs::read(source).map_err(|error| vault_fs::describe(source, error))?;
+        return Ok((source.to_path_buf(), bytes));
+    }
+    // The temporary JPEG goes into images/ of the vault (a hidden name; removed at once), not into a system folder.
+    let folder = root.join(IMAGES_FOLDER);
+    fs::create_dir_all(&folder).map_err(|error| vault_fs::describe(&folder, error))?;
+    let temporary = folder.join(format!(".heic-{}.jpg", std::process::id()));
+    let result = std::process::Command::new("/usr/bin/sips")
+        .args(["-s", "format", "jpeg", "-s", "formatOptions", "85"])
+        .arg(source)
+        .arg("--out")
+        .arg(&temporary)
+        .output();
+    let bytes = match result {
+        Ok(output) if output.status.success() => fs::read(&temporary).map_err(|error| vault_fs::describe(&temporary, error)),
+        Ok(_) => Err(format!("The photo \"{}\" could not be changed to JPEG.", source.display())),
+        Err(_) => Err("HEIC photos need macOS (the system changes them to JPEG). Save the photo as JPEG first.".to_string()),
+    };
+    let _ = fs::remove_file(&temporary);
+    Ok((source.with_extension("jpg"), bytes?))
+}
+
+/// Copies a video file into `images/` of the vault (a background video). Returns its vault path, "images/<name>.mp4".
+#[tauri::command(async)]
+pub fn import_video(app: AppHandle, state: State<'_, AppState>, root: String, source: String) -> Result<String, String> {
+    let mut slot = state.vault.lock().map_err(|_| "Internal lock error.".to_string())?;
+    let vault = ensure_open(&app, &mut slot, &root)?;
+    if vault.read_only {
+        return Err("The vault is read-only: a different Inspoboard window has it open.".to_string());
+    }
+    let source = PathBuf::from(source);
+    let extension = source.extension().map(|value| value.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if !VIDEO_EXTENSIONS.contains(&extension.as_str()) {
+        return Err(format!("Use an MP4, MOV, M4V, or WebM video, not \"{}\".", source.display()));
+    }
+    let size = fs::metadata(&source).map_err(|error| vault_fs::describe(&source, error))?.len();
+    if size > MAX_VIDEO_BYTES {
+        return Err("The video is larger than 200 MB.".to_string());
+    }
+    let bytes = fs::read(&source).map_err(|error| vault_fs::describe(&source, error))?;
+    write_content_file(&vault.root, &content_name(&source, &extension, &bytes), &bytes)
 }
 
 /// Writes an image into `images/` of the vault under its content name. An existing file is never written again:
 /// the same name means the same content. Returns the vault path.
 fn store_image(root: &Path, source: &Path, bytes: &[u8]) -> Result<String, String> {
-    let name = image_name(source, bytes)?;
+    write_content_file(root, &image_name(source, bytes)?, bytes)
+}
+
+/// Writes a file into `images/` under its content name (atomic). An existing file is never written again.
+fn write_content_file(root: &Path, name: &str, bytes: &[u8]) -> Result<String, String> {
     let folder = root.join(IMAGES_FOLDER);
     let target = folder.join(&name);
     if !target.is_file() {
@@ -400,14 +583,14 @@ pub fn paste_images(app: AppHandle, state: State<'_, AppState>, root: String) ->
         match clip {
             crate::clipboard::ClipImage::File(source) => {
                 let extension = source.extension().map(|value| value.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-                if !IMAGE_EXTENSIONS.contains(&extension.as_str()) {
+                if !IMAGE_EXTENSIONS.contains(&extension.as_str()) && !HEIC_EXTENSIONS.contains(&extension.as_str()) {
                     continue;
                 }
                 let size = fs::metadata(&source).map_err(|error| vault_fs::describe(&source, error))?.len();
                 if size > MAX_IMAGE_BYTES {
                     return Err("The image is larger than 50 MB.".to_string());
                 }
-                let bytes = fs::read(&source).map_err(|error| vault_fs::describe(&source, error))?;
+                let (source, bytes) = readable_image(&vault.root, &source)?;
                 paths.push(store_image(&vault.root, &source, &bytes)?);
             }
             crate::clipboard::ClipImage::Bytes(bytes, extension) => {
@@ -422,10 +605,23 @@ pub fn paste_images(app: AppHandle, state: State<'_, AppState>, root: String) ->
     Ok(paths)
 }
 
+/// The note document of Apple Notes text on the clipboard (None if there is none, or if it is a copy from Inspoboard).
+#[tauri::command]
+pub fn clipboard_notes_text() -> Option<Vec<u8>> {
+    crate::clipboard::notes_text()
+}
+
+/// Puts a copy of text on the clipboard: Markdown, HTML, and a note document for Apple Notes. False: not on this system.
+#[tauri::command]
+pub fn write_clipboard_text(plain: String, html: String, notes: Option<Vec<u8>>) -> Result<bool, String> {
+    crate::clipboard::write_text(&plain, &html, notes.as_deref())
+}
+
 /// The bytes of an image in the vault.
 #[tauri::command(async)]
 pub fn read_image(app: AppHandle, state: State<'_, AppState>, root: String, path: String) -> Result<tauri::ipc::Response, String> {
-    let name = image_path(&path).ok_or_else(|| format!("\"{path}\" is not an image of the vault."))?;
+    // A background video comes through here too: it is in `images/`.
+    let name = image_path(&path).or_else(|| video_path(&path)).ok_or_else(|| format!("\"{path}\" is not an image of the vault."))?;
     let mut slot = state.vault.lock().map_err(|_| "Internal lock error.".to_string())?;
     let vault = ensure_open(&app, &mut slot, &root)?;
     let file = vault.root.join(IMAGES_FOLDER).join(name);
@@ -442,15 +638,28 @@ const MAX_WEB_BYTES: usize = 60 * 1024 * 1024;
 const MARKS_FOLDER: &str = "marks";
 /// In the app folder of the vault: not vault data, not in the history or backups.
 const FORMULA_CACHE_FOLDER: &str = ".inspoboard/cache/formulas";
+/// The search index of "Ask the vault" (passages and their vectors). A cache: the app makes it again when it is missing.
+const ASK_CACHE_FOLDER: &str = ".inspoboard/cache/ask";
+/// The translations of saved web pages and PDFs (by paragraph). A cache: a new translation makes it again.
+const TRANSLATION_CACHE_FOLDER: &str = ".inspoboard/cache/translations";
 
 /// A safe vault path for a web file or a marks file: (folder, file name). Other paths give None.
 /// - `web/<key>.html`, `web/<key>.pdf`, `web/<key>.notes.json` (key: 24 hex digits)
 /// - `marks/<item id>.json` (item id: 12 lowercase letters or digits)
+/// - `cache/formulas/<key>.json`, `cache/translations/<key>.json`, `cache/ask/index.json`, `cache/ask/index.bin`
+///   (caches in `.inspoboard/cache`)
 pub fn web_path(relative: &str) -> Option<(&'static str, &str)> {
     // The formulas found in a PDF (a cache: the app makes it again when it is missing).
     if let Some(name) = relative.strip_prefix("cache/formulas/") {
         let key = name.strip_suffix(".json")?;
         return is_web_key(key).then_some((FORMULA_CACHE_FOLDER, name));
+    }
+    if let Some(name) = relative.strip_prefix("cache/translations/") {
+        let key = name.strip_suffix(".json")?;
+        return is_web_key(key).then_some((TRANSLATION_CACHE_FOLDER, name));
+    }
+    if let Some(name) = relative.strip_prefix("cache/ask/") {
+        return matches!(name, "index.json" | "index.bin").then_some((ASK_CACHE_FOLDER, name));
     }
     if let Some(name) = relative.strip_prefix("marks/") {
         let id = name.strip_suffix(".json")?;
@@ -514,6 +723,54 @@ pub fn copy_item_files(app: AppHandle, state: State<'_, AppState>, root: String,
         fs::copy(&file, &temporary).map_err(|error| vault_fs::describe(&file, error))?;
         fs::rename(&temporary, folder.join(target_name)).map_err(|error| vault_fs::describe(&temporary, error))?;
         copied += 1;
+    }
+    Ok(copied)
+}
+
+/// True if two folders are the same, or one is in the other (after symbolic links).
+fn overlaps(a: &Path, b: &Path) -> bool {
+    let a = a.canonicalize().unwrap_or_else(|_| a.to_path_buf());
+    let b = b.canonicalize().unwrap_or_else(|_| b.to_path_buf());
+    a.starts_with(&b) || b.starts_with(&a)
+}
+
+/// Copies the files of imported items (SPEC 8.2) from the vault or bundle `folder` into the open vault: for each
+/// pair [old ID, new ID], the saved web page or PDF, its notes, and the marks of old ID become the files of new ID.
+/// Missing files are left out. A file that is there already is never written again. `folder` is only read. Returns
+/// the number of files copied.
+#[tauri::command(async)]
+pub fn import_item_files(app: AppHandle, state: State<'_, AppState>, root: String, folder: String, pairs: Vec<(String, String)>) -> Result<u32, String> {
+    let folder = PathBuf::from(&folder);
+    let mut slot = state.vault.lock().map_err(|_| "Internal lock error.".to_string())?;
+    let vault = ensure_open(&app, &mut slot, &root)?;
+    if vault.read_only {
+        return Err("The vault is read-only: a different Inspoboard window has it open.".to_string());
+    }
+    if !folder.is_absolute() || overlaps(&folder, &vault.root) {
+        return Err("Choose a folder outside the open vault.".to_string());
+    }
+    copy_files_between(&folder, &vault.root, &pairs)
+}
+
+fn copy_files_between(from_root: &Path, to_root: &Path, pairs: &[(String, String)]) -> Result<u32, String> {
+    let mut copied = 0;
+    for (from, to) in pairs {
+        for (source, target) in item_files(from).iter().zip(item_files(to)) {
+            let (Some((folder, name)), Some((_, target_name))) = (web_path(source), web_path(&target)) else {
+                return Err(format!("\"{from}\" or \"{to}\" is not an item key."));
+            };
+            let file = from_root.join(folder).join(name);
+            let destination = to_root.join(folder).join(target_name);
+            if !file.is_file() || destination.exists() {
+                continue;
+            }
+            let target_folder = to_root.join(folder);
+            fs::create_dir_all(&target_folder).map_err(|error| vault_fs::describe(&target_folder, error))?;
+            let temporary = target_folder.join(format!(".{target_name}.tmp-{}", std::process::id()));
+            fs::copy(&file, &temporary).map_err(|error| vault_fs::describe(&file, error))?;
+            fs::rename(&temporary, &destination).map_err(|error| vault_fs::describe(&temporary, error))?;
+            copied += 1;
+        }
     }
     Ok(copied)
 }
@@ -870,6 +1127,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn imports_the_files_of_items_under_their_new_ids() {
+        let base = std::env::temp_dir().join(format!("inspoboard-import-files-{}", std::process::id()));
+        let (from, to) = (base.join("from"), base.join("to"));
+        fs::create_dir_all(from.join("web")).unwrap();
+        fs::create_dir_all(from.join("marks")).unwrap();
+        fs::create_dir_all(to.join("web")).unwrap();
+        fs::write(from.join("web/aaaaaaaaaaaa.pdf"), b"%PDF").unwrap();
+        fs::write(from.join("web/aaaaaaaaaaaa.notes.json"), "{}").unwrap();
+        fs::write(from.join("marks/aaaaaaaaaaaa.json"), "[]").unwrap();
+        // A file of the new ID that is there already stays as it is.
+        fs::write(to.join("web/bbbbbbbbbbbb.notes.json"), "keep").unwrap();
+        let pairs = vec![("aaaaaaaaaaaa".to_string(), "bbbbbbbbbbbb".to_string()), ("cccccccccccc".to_string(), "dddddddddddd".to_string())];
+        assert_eq!(copy_files_between(&from, &to, &pairs).unwrap(), 2);
+        assert_eq!(fs::read(to.join("web/bbbbbbbbbbbb.pdf")).unwrap(), b"%PDF");
+        assert_eq!(fs::read_to_string(to.join("web/bbbbbbbbbbbb.notes.json")).unwrap(), "keep");
+        assert_eq!(fs::read_to_string(to.join("marks/bbbbbbbbbbbb.json")).unwrap(), "[]");
+        // The source folder does not change.
+        assert!(from.join("web/aaaaaaaaaaaa.pdf").is_file());
+        assert!(copy_files_between(&from, &to, &[("../x".to_string(), "bbbbbbbbbbbb".to_string())]).is_err());
+        assert!(overlaps(&base, &from) && overlaps(&from, &from) && !overlaps(&from, &to));
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn makes_a_new_vault_folder_only_where_it_is_safe() {
+        // Test builds open only folders in data/ (check_allowed): the test works in a folder there.
+        let parent = dev_data_folder().unwrap().join(format!(".test-new-vault-{}", std::process::id()));
+        fs::create_dir_all(&parent).unwrap();
+        let made = new_vault_folder(&parent, " Notes ").unwrap();
+        assert!(made.is_dir() && made.ends_with("Notes"));
+        // An empty folder of that name is used again; one with files in it is refused.
+        assert_eq!(new_vault_folder(&parent, "Notes").unwrap(), made);
+        fs::write(made.join("note.md"), "x").unwrap();
+        assert!(new_vault_folder(&parent, "Notes").unwrap_err().contains("there already"));
+        for bad in ["", " ", "..", "a/b", "a\\b", "a:b"] {
+            assert!(new_vault_folder(&parent, bad).is_err(), "{bad:?}");
+        }
+        // Outside data/ (a test build is a development build): refused.
+        assert!(new_vault_folder(&std::env::temp_dir(), "Notes").is_err());
+        fs::remove_dir_all(&parent).unwrap();
+    }
+
+    #[test]
     fn reads_local_paths() {
         assert_eq!(local_path("file:///Users/a/My%20File.pdf").unwrap(), PathBuf::from("/Users/a/My File.pdf"));
         assert_eq!(local_path("file://localhost/tmp/x").unwrap(), PathBuf::from("/tmp/x"));
@@ -916,11 +1216,16 @@ mod tests {
         assert_eq!(web_path("web/0123456789abcdef01234567.html"), Some(("web", "0123456789abcdef01234567.html")));
         assert!(web_path("web/0123456789abcdef01234567.pdf").is_some());
         assert_eq!(web_path("marks/a1b2c3d4e5f6.json"), Some(("marks", "a1b2c3d4e5f6.json")));
+        assert_eq!(web_path("cache/translations/a1b2c3d4e5f6.json"), Some((".inspoboard/cache/translations", "a1b2c3d4e5f6.json")));
+        assert!(web_path("cache/translations/../x.json").is_none());
         assert_eq!(web_path("marks/../items.json"), None);
         assert_eq!(web_path("marks/A1B2C3D4E5F6.json"), None);
         assert!(web_path("web/0123456789abcdef01234567.notes.json").is_some());
         assert_eq!(web_path("cache/formulas/a1b2c3d4e5f6.json"), Some((".inspoboard/cache/formulas", "a1b2c3d4e5f6.json")));
         assert_eq!(web_path("cache/formulas/../x.json"), None);
+        assert_eq!(web_path("cache/ask/index.json"), Some((".inspoboard/cache/ask", "index.json")));
+        assert_eq!(web_path("cache/ask/index.bin"), Some((".inspoboard/cache/ask", "index.bin")));
+        assert_eq!(web_path("cache/ask/../../vault.json"), None);
         // The copy of a link object: its item ID.
         assert_eq!(web_path("web/a1b2c3d4e5f6.html"), Some(("web", "a1b2c3d4e5f6.html")));
         assert!(web_path("web/a1b2c3d4e5f6.notes.json").is_some());
@@ -945,5 +1250,60 @@ mod tests {
         assert_eq!(name, image_name(Path::new("/y/My Sky (1).JPG"), b"abc").unwrap());
         assert!(image_path(&format!("images/{name}")).is_some());
         assert!(image_name(Path::new("/x/a.svg"), b"abc").is_err());
+        assert!(image_name(Path::new("/x/a.mp4"), b"abc").is_err());
+    }
+
+    #[test]
+    fn vault_info_finds_the_root_of_a_vault_folder() {
+        let base = std::env::temp_dir().join(format!("inspoboard-vault-info-{}", std::process::id()));
+        let (vault, plain) = (base.join("vault"), base.join("plain"));
+        fs::create_dir_all(&vault).unwrap();
+        fs::create_dir_all(&plain).unwrap();
+        fs::write(vault.join("vault.json"), "{\"format\": 2, \"root\": \"m7en7rswkrw8\"}\n").unwrap();
+        let info = |folder: &Path| vault_info(folder.to_string_lossy().to_string());
+        assert_eq!((info(&vault).found, info(&vault).root.as_deref()), (true, Some("m7en7rswkrw8")));
+        assert_eq!((info(&plain).found, info(&plain).root), (true, None));
+        assert!(!info(&base.join("gone")).found);
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn heic_photos_become_jpeg() {
+        let folder = std::env::temp_dir().join(format!("inspoboard-heic-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).unwrap();
+        // A small HEIC made by macOS from a PNG.
+        let png = folder.join("photo.png");
+        image::RgbImage::from_pixel(8, 6, image::Rgb([200, 40, 40])).save(&png).unwrap();
+        let heic = folder.join("IMG_0001.HEIC");
+        let made = std::process::Command::new("/usr/bin/sips").args(["-s", "format", "heic"]).arg(&png).arg("--out").arg(&heic).output().unwrap();
+        if !made.status.success() || !heic.is_file() {
+            return; // This macOS cannot write HEIC: nothing to test.
+        }
+        let vault = folder.join("vault");
+        let (source, bytes) = readable_image(&vault, &heic).unwrap();
+        assert_eq!(source.extension().unwrap(), "jpg");
+        assert_eq!(&bytes[..3], &[0xff, 0xd8, 0xff]);
+        let path = store_image(&vault, &source, &bytes).unwrap();
+        assert!(path.starts_with("images/IMG_0001-") && path.ends_with(".jpg"), "{path}");
+        // Only the stored image is in images/: the temporary file is gone.
+        assert_eq!(fs::read_dir(vault.join(IMAGES_FOLDER)).unwrap().count(), 1);
+        // Other images stay as they are.
+        let (same, original) = readable_image(&vault, &png).unwrap();
+        assert_eq!(same, png);
+        assert_eq!(original, fs::read(&png).unwrap());
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn background_videos_stay_in_the_images_folder() {
+        assert_eq!(video_path("images/waves-1.mp4"), Some("waves-1.mp4"));
+        assert_eq!(video_path("images/waves-1.MOV"), Some("waves-1.MOV"));
+        assert_eq!(video_path("images/../waves.mp4"), None);
+        assert_eq!(video_path("images/sky.png"), None);
+        assert_eq!(image_path("images/waves-1.mp4"), None);
+        let name = content_name(Path::new("/x/My Waves.mov"), "mov", b"abc");
+        assert!(name.starts_with("My-Waves-") && video_path(&format!("images/{name}")).is_some());
     }
 }

@@ -10,7 +10,7 @@ Converts Simplified ↔ Traditional Chinese (also Taiwan and Hong Kong forms) fo
 ## Build and install
 
 ```sh
-npm run plugin:chinese
+npm run plugins -- chinese
 ```
 
-Then copy `target/release/inspoboard-chinese` and `plugin.json` into `<plugins folder>/chinese/`, and restart the app. For the test vault: `npm run plugin:chinese:dev-install`.
+Then copy `target/release/inspoboard-chinese` and `plugin.json` into `<plugins folder>/chinese/`, and restart the app. For the test vault: `npm run plugins -- chinese --dev`.

@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inspoboard plugins</title>
+<style>
+/* The local plugin site: a Q&A page for each tool. The question box at the top; the results are the answers, with
+   the score at the left in place of votes; the summary is the accepted answer. */
+:root {
+  --bg: #f6f6f8; --panel: #ffffff; --text: #1c1c1e; --muted: #6c6c70; --border: #dedee3; --accent: #5b63d9;
+  --accent-soft: #eceefe; --good: #2f9e6a; --good-soft: #e6f5ee; --bad: #d64045; --bad-soft: #fbe9ea; --tag: #e7ecf7; --tag-text: #39578f;
+  --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1c1c1e; --panel: #2c2c2e; --text: #f5f5f7; --muted: #a1a1a6; --border: #3d3d40; --accent: #8a92f2;
+    --accent-soft: #303255; --good: #45c08a; --good-soft: #1f3b2f; --bad: #f0686d; --bad-soft: #452326; --tag: #2f3a52; --tag-text: #a9c0ec;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1c1c1e; --panel: #2c2c2e; --text: #f5f5f7; --muted: #a1a1a6; --border: #3d3d40; --accent: #8a92f2;
+  --accent-soft: #303255; --good: #45c08a; --good-soft: #1f3b2f; --bad: #f0686d; --bad-soft: #452326; --tag: #2f3a52; --tag-text: #a9c0ec;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(--ui); }
+header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border); border-top: 3px solid var(--accent); }
+header h1 { margin: 0; font-size: 16px; font-weight: 700; }
+header .local { font-size: 12px; color: var(--muted); }
+header .spacer { flex: 1; }
+header button { font: inherit; font-size: 12px; border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+.layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; max-width: 1080px; margin: 0 auto; padding: 18px 16px 48px; }
+nav { display: grid; align-content: start; gap: 2px; position: sticky; top: 70px; }
+nav .group { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 10px 8px 4px; }
+nav button { display: flex; align-items: center; gap: 6px; text-align: left; font: inherit; border: 0; border-right: 3px solid transparent; background: none; color: var(--text); padding: 6px 8px; cursor: pointer; border-radius: 6px 0 0 6px; }
+nav button:hover { background: var(--accent-soft); }
+nav button.on { background: var(--accent-soft); border-right-color: var(--accent); font-weight: 600; }
+.chip { font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 5px; }
+.chip.lab { background: rgba(160, 110, 255, .18); color: #a06eff; }
+.chip.net { background: var(--good-soft); color: var(--good); }
+main { min-width: 0; }
+.question { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px; display: grid; gap: 12px; }
+.question h2 { margin: 0; font-size: 21px; font-weight: 650; }
+.question .summary { margin: 0; color: var(--muted); }
+.privacy { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; padding: 8px 10px; border-radius: 8px; background: var(--good-soft); color: var(--text); }
+.privacy b { color: var(--good); }
+.privacy button { margin-left: auto; font: inherit; font-size: 12px; border: 0; background: none; color: var(--good); cursor: pointer; text-decoration: underline; white-space: nowrap; }
+.inputs { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.inputs label { display: grid; gap: 4px; flex: 1 1 220px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.inputs input, .inputs select, .inputs textarea { font: inherit; font-size: 15px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+.inputs textarea { min-height: 90px; resize: vertical; }
+.inputs input:focus, .inputs select:focus, .inputs textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.ask { font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 8px; border: 0; background: var(--accent); color: #fff; cursor: pointer; }
+.ask:disabled { opacity: .5; cursor: default; }
+.ask.stop { background: var(--bad); }
+.status { color: var(--muted); font-size: 13px; }
+.status.error { color: var(--bad); }
+.answers-head { display: flex; align-items: baseline; gap: 10px; margin: 22px 2px 8px; }
+.answers-head h3 { margin: 0; font-size: 17px; font-weight: 600; }
+.answers-head span { color: var(--muted); font-size: 13px; }
+.answer { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 14px; padding: 16px 4px; border-bottom: 1px solid var(--border); }
+.answer.accepted { background: var(--good-soft); border-radius: 10px; border: 0; padding: 14px; margin-bottom: 6px; }
+.votes { display: grid; justify-items: center; align-content: start; gap: 2px; color: var(--muted); }
+.votes .number { font-size: 20px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.votes .word { font-size: 11px; }
+.votes .check { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--good); color: #fff; font-size: 17px; font-weight: 700; }
+.answer .title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; }
+.answer .title a { color: var(--accent); text-decoration: none; }
+.answer .title a:hover { text-decoration: underline; }
+.answer .sub { font-size: 12px; color: var(--muted); }
+.answer .body { white-space: pre-wrap; margin-top: 4px; overflow-wrap: anywhere; }
+.tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.tag { font-size: 12px; padding: 1px 7px; border-radius: 4px; background: var(--tag); color: var(--tag-text); }
+.badge { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 6px; }
+.badge.warning { background: var(--bad-soft); color: var(--bad); }
+.badge.info { background: var(--tag); color: var(--muted); }
+.log { margin-top: 10px; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 12.5px; background: var(--panel); }
+.log h4 { margin: 0 0 6px; font-size: 13px; color: var(--good); }
+.log details { border-top: 1px solid var(--border); padding: 4px 0; }
+.log details.refused summary { color: var(--bad); }
+.log summary { cursor: pointer; overflow-wrap: anywhere; }
+.log pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); padding: 8px; border-radius: 6px; margin: 4px 0; font-size: 11.5px; }
+.empty { color: var(--muted); padding: 40px 0; text-align: center; }
+table { border-collapse: collapse; width: 100%; background: var(--panel); }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+@media (max-width: 720px) {
+  .layout { grid-template-columns: 1fr; }
+  nav { position: static; grid-auto-flow: row; }
+  .answer { grid-template-columns: 48px minmax(0, 1fr); gap: 10px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Inspoboard plugins</h1>
+  <span class="local">On this computer only (127.0.0.1). No vault: a tool gets only what you type here.</span>
+  <span class="spacer"></span>
+  <button id="theme" type="button">Theme</button>
+</header>
+<div class="layout">
+  <nav id="nav"></nav>
+  <main id="main"><div class="empty">Loading the plugins…</div></main>
+</div>
+<script>
+(() => {
+  "use strict";
+  const TOKEN = "__TOKEN__";
+  const api = async (method, path, body) => {
+    const response = await fetch(path, { method, headers: { "X-Token": TOKEN, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const value = await response.json();
+    if (value.error !== undefined) throw new Error(value.error);
+    return value.ok;
+  };
+  // All text from plugins goes into the page as text (never as HTML).
+  const el = (tag, attrs = {}, ...children) => {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs)) {
+      if (key === "class") node.className = value;
+      else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+      else if (value !== undefined && value !== null && value !== false) node.setAttribute(key, value === true ? "" : value);
+    }
+    for (const child of children.flat(Infinity)) if (child !== null && child !== undefined && child !== false) node.append(child instanceof Node ? child : String(child));
+    return node;
+  };
+  const themeButton = document.getElementById("theme");
+  const themes = ["auto", "light", "dark"];
+  let theme = (() => { try { return localStorage.getItem("theme") || "auto"; } catch { return "auto"; } })();
+  const applyTheme = () => {
+    if (theme === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", theme);
+    themeButton.textContent = `Theme: ${theme}`;
+  };
+  themeButton.addEventListener("click", () => {
+    theme = themes[(themes.indexOf(theme) + 1) % themes.length];
+    try { localStorage.setItem("theme", theme); } catch {}
+    applyTheme();
+  });
+  applyTheme();
+
+  let plugins = [];
+  let current = null;
+  const nav = document.getElementById("nav");
+  const main = document.getElementById("main");
+
+  const drawNav = () => {
+    nav.replaceChildren();
+    for (const plugin of plugins) {
+      if (plugin.tools.length === 0) continue;
+      nav.append(el("div", { class: "group" }, plugin.title));
+      for (const tool of plugin.tools) {
+        const on = current !== null && current.plugin.name === plugin.name && current.tool.id === tool.id;
+        nav.append(el("button", { class: on ? "on" : "", onclick: () => show(plugin, tool) }, tool.title, plugin.lab ? el("span", { class: "chip lab" }, "Lab") : null, plugin.network ? el("span", { class: "chip net", title: "Goes online" }, "online") : null));
+      }
+    }
+    if (nav.childElementCount === 0) nav.append(el("div", { class: "group" }, "No tools"));
+  };
+
+  const show = (plugin, tool) => {
+    current = { plugin, tool };
+    try { history.replaceState(null, "", `?t=${TOKEN}#${encodeURIComponent(plugin.name)}/${encodeURIComponent(tool.id)}`); } catch {}
+    drawNav();
+    const values = {};
+    const inputs = el("div", { class: "inputs" });
+    for (const input of tool.inputs || []) {
+      if (!["text", "choice", "url"].includes(input.kind)) continue;
+      values[input.key] = input.default || (input.kind === "choice" && input.choices?.[0]?.value) || "";
+      let field;
+      if (input.kind === "choice") {
+        field = el("select", { onchange: (event) => (values[input.key] = event.target.value) }, (input.choices || []).map((choice) => el("option", { value: choice.value, selected: choice.value === values[input.key] }, choice.label || choice.value)));
+      } else if ((input.maxLength ?? 100000) > 300) {
+        field = el("textarea", { placeholder: input.placeholder || "Paste or type…", maxlength: input.maxLength, oninput: (event) => (values[input.key] = event.target.value) });
+      } else {
+        field = el("input", { type: input.kind === "url" ? "url" : "text", placeholder: input.placeholder || "", maxlength: input.maxLength, autocomplete: "off", spellcheck: "false", oninput: (event) => (values[input.key] = event.target.value) });
+      }
+      inputs.append(el("label", {}, input.label || input.key, field));
+    }
+    const button = el("button", { class: "ask", type: "submit" }, "Ask");
+    inputs.append(button);
+    const status = el("div", { class: "status" });
+    const answers = el("section");
+    const log = el("div");
+    let running = false;
+    const hosts = plugin.network?.hosts || [];
+    const showLog = async () => {
+      if (log.childElementCount > 0) { log.replaceChildren(); return; }
+      const entries = await api("GET", `/api/log?plugin=${encodeURIComponent(plugin.name)}`);
+      log.replaceChildren(el("div", { class: "log" }, el("h4", {}, "Requests that left this computer"), entries.length === 0 ? el("div", { class: "status" }, "None yet.") : [...entries].reverse().map((entry) => el("details", { class: entry.error ? "refused" : "" }, el("summary", {}, `${new Date(entry.time).toLocaleTimeString()} ${entry.method} ${entry.host || entry.url}${entry.status ? ` · ${entry.status}` : ""}${entry.received ? ` · ${Math.max(1, Math.round(entry.received / 1024))} KB` : ""}${entry.error ? ` · ${entry.error}` : ""}`), el("pre", {}, entry.sent || entry.url)))));
+    };
+    const form = el("form", {
+      class: "question",
+      onsubmit: async (event) => {
+        event.preventDefault();
+        if (running) {
+          running = false;
+          await api("POST", "/api/cancel", { plugin: plugin.name }).catch(() => undefined);
+          return;
+        }
+        if ((tool.inputs || []).some((input) => input.required && String(values[input.key] || "").trim() === "")) {
+          status.className = "status error";
+          status.textContent = "Fill in the question first.";
+          return;
+        }
+        running = true;
+        button.textContent = "Stop";
+        button.classList.add("stop");
+        status.className = "status";
+        status.textContent = "Working…";
+        answers.replaceChildren();
+        try {
+          const output = await api("POST", "/api/run", { plugin: plugin.name, tool: tool.id, inputs: values });
+          status.textContent = "";
+          drawOutput(answers, tool.output || "results", output);
+        } catch (problem) {
+          status.className = "status error";
+          status.textContent = running ? String(problem.message || problem) : "Stopped.";
+        } finally {
+          running = false;
+          button.textContent = "Ask";
+          button.classList.remove("stop");
+          if (log.childElementCount > 0) { log.replaceChildren(); await showLog().catch(() => undefined); }
+        }
+      },
+    },
+      el("h2", {}, tool.title),
+      plugin.summary ? el("p", { class: "summary" }, plugin.summary) : null,
+      hosts.length > 0 ? el("div", { class: "privacy" }, el("span", {}, el("b", {}, "Goes online: "), hosts.join(", "), ". Only what you type in this box leaves the computer."), el("button", { type: "button", onclick: () => void showLog() }, "Show the requests")) : el("div", { class: "privacy" }, el("span", {}, el("b", {}, "Offline. "), "Nothing leaves the computer.")),
+      inputs,
+      status,
+    );
+    main.replaceChildren(form, log, answers);
+    form.querySelector("input, textarea")?.focus();
+  };
+
+  const drawOutput = (target, kind, output) => {
+    if (kind === "text") { target.append(el("div", { class: "answer accepted" }, el("div", { class: "votes" }, el("div", { class: "check" }, "✓")), el("div", { class: "body" }, String(output?.text ?? "")))); return; }
+    if (kind === "table") {
+      const columns = Array.isArray(output?.columns) ? output.columns : [];
+      const rows = Array.isArray(output?.rows) ? output.rows : [];
+      target.append(el("table", {}, el("thead", {}, el("tr", {}, columns.map((column) => el("th", {}, String(column))))), el("tbody", {}, rows.map((row) => el("tr", {}, (Array.isArray(row) ? row : []).map((cell) => el("td", {}, String(cell))))))));
+      return;
+    }
+    const results = Array.isArray(output?.results) ? output.results : [];
+    target.append(el("div", { class: "answers-head" }, el("h3", {}, `${results.length} answer${results.length === 1 ? "" : "s"}`), el("span", {}, "best first")));
+    if (typeof output?.summary === "string" && output.summary !== "") {
+      target.append(el("div", { class: "answer accepted" }, el("div", { class: "votes" }, el("div", { class: "check", title: "Summary" }, "✓")), el("div", {}, el("div", { class: "sub" }, "Summary"), el("div", { class: "body" }, output.summary))));
+    }
+    for (const result of results) {
+      if (typeof result?.title !== "string") continue;
+      const score = typeof result.score === "number" ? Math.round(Math.max(0, Math.min(1, result.score)) * 100) : null;
+      const link = typeof result.link === "string" && /^https:\/\/\S+$/.test(result.link) ? result.link : null;
+      target.append(el("article", { class: "answer" },
+        el("div", { class: "votes" }, score === null ? null : [el("div", { class: "number" }, score), el("div", { class: "word" }, "score")]),
+        el("div", {},
+          el("div", { class: "title" }, link ? el("a", { href: link, target: "_blank", rel: "noopener noreferrer" }, result.title) : el("span", {}, result.title), (Array.isArray(result.badges) ? result.badges : []).map((badge) => el("span", { class: `badge ${badge?.tone === "warning" ? "warning" : "info"}` }, String(badge?.text ?? "")))),
+          result.subtitle ? el("div", { class: "sub" }, String(result.subtitle)) : null,
+          result.body ? el("div", { class: "body" }, String(result.body)) : null,
+          Array.isArray(result.tags) && result.tags.length > 0 ? el("div", { class: "tags" }, result.tags.map((tag) => el("span", { class: "tag" }, String(tag)))) : null,
+        ),
+      ));
+    }
+  };
+
+  api("GET", "/api/plugins").then((list) => {
+    plugins = list;
+    const [name, toolId] = decodeURIComponent(location.hash.slice(1)).split("/");
+    const plugin = plugins.find((one) => one.name === name && one.tools.some((tool) => tool.id === toolId)) || plugins.find((one) => one.tools.length > 0);
+    if (plugin === undefined) {
+      drawNav();
+      main.replaceChildren(el("div", { class: "empty" }, "No protocol 2 plugin with a site tool is installed in this plugins folder."));
+      return;
+    }
+    show(plugin, plugin.tools.find((tool) => tool.id === toolId) || plugin.tools[0]);
+  }).catch((problem) => main.replaceChildren(el("div", { class: "empty" }, `The plugins did not load: ${problem.message || problem}`)));
+})();
+</script>
+</body>
+</html>

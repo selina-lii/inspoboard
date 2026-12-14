@@ -3,5 +3,10 @@
   "title": "Simplified ↔ Traditional Chinese conversion",
   "version": "0.1.0",
   "exec": "inspoboard-chinese",
-  "capabilities": ["convert-text"]
+  "capabilities": [
+    "convert-text"
+  ],
+  "description": "Simplified ↔ Traditional Chinese, character by character. Offline and fast. It changes the text in place (undo gives it back).",
+  "author": "Inspoboard",
+  "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/chinese"
 }

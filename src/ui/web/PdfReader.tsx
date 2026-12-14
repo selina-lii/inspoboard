@@ -566,15 +566,64 @@ export function PdfReader({ page, onClose, onSaveAgain }: Props) {
     if (start !== null && end !== null && end > start) reportPassage({ itemId: pageItem, quote: index.current.text.slice(start, end) });
   };
 
-  const onMouseUp = () => {
+  /**
+   * The place in the PDF text at a point of the app window: the character under it, or else the nearest text span
+   * (its start if the point is before it, its end if after). Null if no text layer is there.
+   */
+  const textOffsetAtPoint = (clientX: number, clientY: number): number | null => {
+    const model = index.current;
+    if (model === null) return null;
+    const caret = document.caretRangeFromPoint(clientX, clientY);
+    const direct = caret === null ? null : offsetAt(model, caret.startContainer, caret.startOffset);
+    if (direct !== null) return direct;
+    let best: { span: Element; distance: number; after: boolean } | null = null;
+    for (const span of viewerDiv.current?.querySelectorAll(".textLayer span") ?? []) {
+      if (!spans.current.has(span)) continue;
+      const box = span.getBoundingClientRect();
+      if (box.width === 0 && box.height === 0) continue;
+      const dx = clientX < box.left ? box.left - clientX : clientX > box.right ? clientX - box.right : 0;
+      const dy = clientY < box.top ? box.top - clientY : clientY > box.bottom ? clientY - box.bottom : 0;
+      const distance = Math.hypot(dx, dy * 2);
+      if (best === null || distance < best.distance) best = { span, distance, after: clientY > box.bottom || (clientY >= box.top && clientX > box.right) };
+    }
+    if (best === null) return null;
+    const text = best.span.firstChild;
+    return text === null ? null : offsetAt(model, text, best.after ? (text.textContent?.length ?? 0) : 0);
+  };
+  /** Where the pointer went down on the pages (for the highlighter: a click is not a drag). */
+  const pressAt = useRef<{ x: number; y: number } | null>(null);
+
+  const onMouseUp = (event: React.MouseEvent) => {
     reportPdfPassage();
+    const press = pressAt.current;
+    pressAt.current = null;
     if (mode !== "highlight" || readOnly || index.current === null) return;
     const selection = window.getSelection();
     if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return;
+    // A plain click (no drag, not a double or triple click) makes no highlight. In WebKit a click on an empty part of
+    // a page can select much text (all the page, more after a scroll or a highlight).
+    const dragged = press !== null && Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 4;
+    if (!dragged && event.detail < 2) {
+      selection.removeAllRanges();
+      return;
+    }
     const range = selection.getRangeAt(0);
-    const start = offsetAt(index.current, range.startContainer, range.startOffset);
-    const end = offsetAt(index.current, range.endContainer, range.endOffset);
+    let start = offsetAt(index.current, range.startContainer, range.startOffset);
+    let end = offsetAt(index.current, range.endContainer, range.endOffset);
     if (start === null || end === null || end <= start) return;
+    // A drag: only the text between the two points of the drag, also if the selection of WebKit is larger.
+    if (dragged && press !== null) {
+      const from = textOffsetAtPoint(press.x, press.y);
+      const to = textOffsetAtPoint(event.clientX, event.clientY);
+      if (from !== null && to !== null && from !== to) {
+        start = Math.max(start, Math.min(from, to));
+        end = Math.min(end, Math.max(from, to));
+      }
+      if (end <= start) {
+        selection.removeAllRanges();
+        return;
+      }
+    }
     const current = notesRef.current;
     // The place on the pages is kept too (as Zotero does): the highlight shows there, whatever the text finds later.
     const placed = textBoxes(index.current, start, end, measureText).map((box) => box.map((part, at) => (at === 0 ? part : Math.round(part * 100) / 100)) as PageBox);
@@ -632,6 +681,7 @@ export function PdfReader({ page, onClose, onSaveAgain }: Props) {
         focus={spokenMark?.boxes ?? null}
         focusKey={spokenStart}
         findFocus={find.focus}
+        selection={() => selectedText.current}
           onTyping={() => (mode === "comment" || mode === "note") && setMode("select")}
           onPlaced={() => !modeSticky && setMode("select")}
         onZoom={(value) => setZoom(value)}
@@ -671,6 +721,7 @@ export function PdfReader({ page, onClose, onSaveAgain }: Props) {
           onClick={onClick}
           // Ctrl+click works as ⌘-click (links, linked passages): on macOS it is a right-click, with no click event.
           onContextMenu={(event) => void ctrlClickAsCommandClick(event.nativeEvent)}
+          onMouseDown={(event) => void (pressAt.current = event.button === 0 ? { x: event.clientX, y: event.clientY } : null)}
           onMouseUp={onMouseUp}
         />
       </ReaderSheet>

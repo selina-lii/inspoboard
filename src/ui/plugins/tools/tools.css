@@ -1,0 +1,57 @@
+/* Tool panels of protocol 2 plugins: the Ask panel look (ask.css), plus the inputs, the results, and the request log. */
+.tool-panel { width: min(480px, calc(100vw - 16px)); }
+.tool-panel-plugin { font-size: 11px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tool-panel-online {
+  display: inline-flex; align-items: center; gap: 3px; max-width: 160px; font: inherit; font-size: 10px; padding: 1px 6px; border-radius: 8px;
+  border: 1px solid color-mix(in srgb, #2f9e6a 55%, transparent); background: color-mix(in srgb, #2f9e6a 14%, transparent); color: #2f9e6a; cursor: pointer;
+}
+.tool-panel-online span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-panel-online.on { background: #2f9e6a; color: #fff; }
+.tool-panel-inputs { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.tool-panel-input { display: grid; gap: 3px; flex: 1 1 160px; min-width: 0; font-size: 11px; color: var(--text-faint); }
+.tool-panel-input input, .tool-panel-input select {
+  font: inherit; font-size: 13px; color: var(--text); padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px;
+  background: color-mix(in srgb, var(--bg, transparent) 35%, transparent); min-width: 0;
+}
+.tool-panel-input input:focus, .tool-panel-input select:focus { outline: none; border-color: var(--accent); }
+.tool-panel-run .primary-icon:not(:disabled) { color: var(--accent); }
+
+.tool-results { display: grid; gap: 8px; }
+.tool-summary { padding: 8px 10px; border-radius: 8px; border-left: 3px solid #2f9e6a; background: color-mix(in srgb, #2f9e6a 10%, transparent); line-height: 1.45; user-select: text; -webkit-user-select: text; }
+.tool-result-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.tool-result { display: grid; grid-template-columns: 34px 1fr; gap: 8px; padding: 7px 4px; border-top: 1px solid var(--border); }
+.tool-result:first-child { border-top: 0; }
+.tool-result-score { display: grid; justify-items: center; align-content: start; gap: 2px; }
+.tool-result-bar { width: 6px; height: 28px; border-radius: 3px; background: color-mix(in srgb, var(--text-faint) 25%, transparent); display: flex; align-items: flex-end; overflow: hidden; }
+.tool-result-bar span { width: 100%; background: var(--accent); border-radius: 3px; }
+.tool-result-number { font-size: 10px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.tool-result-main { min-width: 0; display: grid; gap: 2px; user-select: text; -webkit-user-select: text; }
+.tool-result-head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.tool-result-title { font-weight: 600; }
+.tool-result-title.link { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; text-align: left; }
+.tool-result-title.link:hover { text-decoration: underline; }
+.tool-result-subtitle { font-size: 12px; color: var(--text-faint); }
+.tool-result-body { font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; }
+.tool-result-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.tool-tag { font-size: 10.5px; padding: 0 6px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.tool-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 6px; }
+.tool-badge.warning { background: color-mix(in srgb, #e5484d 18%, transparent); color: #e5484d; }
+.tool-badge.info { background: color-mix(in srgb, var(--text-faint) 18%, transparent); color: var(--text-faint); }
+.tool-table { border-collapse: collapse; font-size: 12px; width: 100%; }
+.tool-table th, .tool-table td { border-bottom: 1px solid var(--border); padding: 4px 6px; text-align: left; }
+
+.tool-log { display: grid; gap: 4px; padding: 8px; border-radius: 8px; border: 1px solid color-mix(in srgb, #2f9e6a 40%, transparent); font-size: 11.5px; max-height: 220px; overflow-y: auto; }
+.tool-log-head { font-weight: 600; color: #2f9e6a; }
+.tool-log-entry summary { cursor: pointer; overflow-wrap: anywhere; }
+.tool-log-entry.refused summary { color: var(--danger, #e5484d); }
+.tool-log-entry pre { margin: 4px 0 2px; padding: 6px; border-radius: 6px; background: color-mix(in srgb, var(--text-faint) 10%, transparent); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; user-select: text; -webkit-user-select: text; }
+.tool-log-error { color: var(--danger, #e5484d); }
+
+/* A folder input: the chosen path (cut at the start, so the end of the path shows) and "Choose…". */
+.tool-panel-folder { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tool-panel-folder-path {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left;
+  font-size: 11px; color: var(--text); padding: 4px 6px; border-radius: 6px; background: var(--surface-sunken, rgba(127, 127, 127, 0.1));
+}
+.tool-panel-folder button { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 11px; }
+.tool-panel-input:has(.tool-panel-folder) { flex-basis: 100%; }

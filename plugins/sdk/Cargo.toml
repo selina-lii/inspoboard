@@ -1,0 +1,15 @@
+# The plugin SDK (docs/PLUGIN-PROTOCOL-2.md section 10): the message loop, cancel, progress notes, and `fetch`
+# through the host. A library for plugins: not a plugin itself (no plugin.json).
+[package]
+name = "inspoboard-plugin"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+license = "MIT"
+
+# Not a member of any workspace: each plugin uses it by path.
+[workspace]
+
+[dependencies]
+serde_json = "1.0"

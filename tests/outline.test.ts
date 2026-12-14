@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { removeFromBoard } from "../src/core/actions";
+import { createItemOnBoard, removeFromBoard } from "../src/core/actions";
 import { linearize } from "../src/core/linearize";
 import {
   boardOrder,
   createOutline,
+  deleteOutline,
   indentRow,
+  joinOutlineAt,
   moveOutline,
   moveRow,
   moveRowTo,
@@ -17,6 +19,7 @@ import {
   outlineRows,
   parentPairs,
   removeFromOutline,
+  rowSpotAt,
   sequencePairs,
   setOutlineDirection,
   setOutlineList,
@@ -95,7 +98,7 @@ describe("outline", () => {
     expect(moveRow(context, IDEAS_PLACE, 1).ops).toEqual([]);
   });
 
-  it("takes rows out where they show; an empty outline goes away; undo brings it back", () => {
+  it("takes rows out where they show; an empty outline stays", () => {
     const { context, outlineId } = withOutline();
     context.history.run(indentRow(context, IDEAS_PLACE));
     context.history.run(moveOutline(context, outlineId, 100, 50));
@@ -108,15 +111,51 @@ describe("outline", () => {
       [INTEGRITY_ON_ROOT, 0],
     ]);
     context.history.run(removeFromOutline(context, [IDEAS_PLACE, INTEGRITY_ON_ROOT], heightOf));
-    expect(context.store.has("outlines", outlineId)).toBe(false);
-    context.history.undo();
     expect(context.store.has("outlines", outlineId)).toBe(true);
+    expect(outlineRows(context.store, context.graph, outlineId)).toEqual([]);
   });
 
-  it("deletes the outline when its last cards leave the board", () => {
+  it("keeps the outline when its last cards leave the board; Delete on the frame deletes it, the cards stay", () => {
     const { context, outlineId } = withOutline();
-    context.history.run(removeFromBoard(context, [TOOL_PLACE, IDEAS_PLACE, INTEGRITY_ON_ROOT]));
+    context.history.run(removeFromBoard(context, [TOOL_PLACE]));
+    expect(context.store.has("outlines", outlineId)).toBe(true);
+    context.history.run(deleteOutline(context, outlineId, heightOf));
     expect(context.store.has("outlines", outlineId)).toBe(false);
+    expect(context.store.get("links", IDEAS_PLACE)).not.toHaveProperty("outline");
+    context.history.undo();
+    expect(outlineRows(context.store, context.graph, outlineId).map((row) => row.placeId)).toEqual([IDEAS_PLACE, INTEGRITY_ON_ROOT]);
+  });
+
+  it("finds the place among the rows at a point, without the moved row and its child rows", () => {
+    const { context, outlineId } = withOutline();
+    // Rows: Tool (y 0), Ideas, Integrity, each 40 high (heightOf below).
+    const at = (y: number, skip?: string) => rowSpotAt(context.store, context.graph, outlineId, { x: 10, y }, () => 40, skip);
+    expect(at(-20)).toEqual({ placeId: TOOL_PLACE, side: "before" });
+    expect(at(40 + OUTLINE_GAP + 10)).toEqual({ placeId: IDEAS_PLACE, side: "before" });
+    expect(at(40 + OUTLINE_GAP + 30)).toEqual({ placeId: INTEGRITY_ON_ROOT, side: "before" });
+    expect(at(1000)).toEqual({ placeId: INTEGRITY_ON_ROOT, side: "after" });
+    context.history.run(indentRow(context, IDEAS_PLACE));
+    expect(at(1000, TOOL_PLACE)).toEqual({ placeId: INTEGRITY_ON_ROOT, side: "after" });
+    expect(at(-20, TOOL_PLACE)).toEqual({ placeId: INTEGRITY_ON_ROOT, side: "before" });
+  });
+
+  it("puts free cards and new cards into an outline at a place; an empty outline takes them as top rows", () => {
+    const { context, outlineId } = withOutline();
+    const order = () => outlineRows(context.store, context.graph, outlineId).map((row) => row.placeId);
+    context.history.run(removeFromOutline(context, [IDEAS_PLACE], heightOf));
+    context.history.run({ label: "Add", ops: joinOutlineAt(context, outlineId, [context.store.get("links", IDEAS_PLACE) as never], { placeId: TOOL_PLACE, side: "before" }) });
+    expect(order()).toEqual([IDEAS_PLACE, TOOL_PLACE, INTEGRITY_ON_ROOT]);
+    // A new card: the same command makes it and puts it in the outline. One undo removes both.
+    const created = createItemOnBoard(context, { boardId: ROOT, view: "note", x: 0, y: 0 });
+    const place = created.command.ops.find((op) => op.id === created.placeId)!.after as never;
+    context.history.run({ ...created.command, ops: [...created.command.ops, ...joinOutlineAt(context, outlineId, [place], { placeId: TOOL_PLACE, side: "after" })] });
+    expect(order()).toEqual([IDEAS_PLACE, TOOL_PLACE, created.placeId, INTEGRITY_ON_ROOT]);
+    context.history.undo();
+    expect(context.store.has("links", created.placeId)).toBe(false);
+    expect(order()).toEqual([IDEAS_PLACE, TOOL_PLACE, INTEGRITY_ON_ROOT]);
+    context.history.run(removeFromOutline(context, order(), heightOf));
+    context.history.run({ label: "Add", ops: joinOutlineAt(context, outlineId, [context.store.get("links", TOOL_PLACE) as never], null) });
+    expect(order()).toEqual([TOOL_PLACE]);
   });
 
   it("adds cards to the outline of a selected card", () => {

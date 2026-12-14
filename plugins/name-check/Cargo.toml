@@ -1,0 +1,17 @@
+# The name check plugin (lab, docs/PLUGIN-PROTOCOL-2.md appendix A). A separate program: the core app does not compile it.
+[package]
+name = "inspoboard-name-check"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+license = "MIT"
+
+[workspace]
+
+[dependencies]
+inspoboard-plugin = { path = "../sdk" }
+
+[profile.release]
+lto = "thin"
+strip = true

@@ -10,15 +10,19 @@
 //   smallest size, it scrolls in its box (while it is read aloud, the box scrolls to the marked sentence). Boxes can
 //   overlap a little: a press on one brings it to the front (placedBox.tsx).
 // - Only paragraphs with words are translated: page numbers, single words, and formulas are not (no box).
-// - The plugin gets the paragraphs in parts (Progress and Cancel in the plugin menu). The results show at once.
+// - The plugin gets the paragraphs in parts (Progress and Cancel: the job chip at the bottom, and the plugin menu). The results show at once.
 // - Results stay while the app is open (per page, plugin, and options), by the text of the paragraph: a new layout
-//   of the page keeps them. They are never saved. The translation goes on when the page closes.
+//   of the page keeps them. The translation goes on when the page closes.
+// - The results are also in a cache file of the vault (`.inspoboard/cache/translations/<key>.json`; not vault data).
+//   The page shows them again after the app opens again. A run that the app closed during goes on when the page
+//   opens again (only the paragraphs that are not translated yet). A cancelled run does not go on.
 // - The column width is a setting. Drag its right edge to change it.
 
 import { isEquationText } from "./webText";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { usePlugins } from "../plugins/pluginsContext";
 import { useSession, useSessionState } from "../app/sessionContext";
+import type { Session } from "../../io/session";
 import { TRANSLATION_WIDTH_RANGE } from "../../io/settings";
 import type { Range } from "../plugins/sentencePairs";
 import type { Box } from "./readerShared";
@@ -140,6 +144,34 @@ const shownParagraphs = new Map<string, readonly PageParagraph[]>();
 /** Open readers that show a page: they get each change of its results (also of a run that a closed reader started). */
 const listeners = new Map<string, Set<(value: Cached) => void>>();
 
+/** The cache file of a page translation. */
+const translationPath = (key: string) => `cache/translations/${key}.json`;
+/** The file: finished (false: the app closed during the run), hidden (the user hid the column). */
+type TranslationFile = { version: 1; plugin: string; optionsKey: string; finished: boolean; hidden: boolean; byText: Record<string, string> };
+
+/** Saves the results (only the finished texts). A read-only vault: nothing is saved. */
+async function saveTranslation(session: Session, key: string, value: Cached, finished: boolean, hidden: boolean): Promise<void> {
+  const byText: Record<string, string> = {};
+  for (const [source, text] of value.byText) if (!value.partial.has(source)) byText[source] = text;
+  const file: TranslationFile = { version: 1, plugin: value.plugin, optionsKey: value.optionsKey, finished, hidden, byText };
+  try {
+    if (!session.getState().readOnly) await session.writeWebFile(translationPath(key), JSON.stringify(file));
+  } catch {
+    // Only a cache: the results stay in memory.
+  }
+}
+
+async function loadTranslation(session: Session, key: string): Promise<TranslationFile | null> {
+  try {
+    const json = await session.readWebFile(translationPath(key));
+    if (json === null) return null;
+    const file = JSON.parse(json) as TranslationFile;
+    return file.version === 1 && typeof file.plugin === "string" && typeof file.byText === "object" && file.byText !== null ? file : null;
+  } catch {
+    return null;
+  }
+}
+
 function publish(key: string, value: Cached): void {
   cache.set(key, value);
   for (const listener of listeners.get(key) ?? []) listener(value);
@@ -160,6 +192,7 @@ export function cachedPageTranslation(key: string): { paragraphs: readonly PageP
 /** The translation of one page: its results (or null), and run / hide. */
 export function usePageTranslation(key: string, paragraphs: readonly PageParagraph[]) {
   const plugins = usePlugins();
+  const session = useSession();
   const [state, setState] = useState<Cached | null>(() => cache.get(key) ?? null);
   const [shown, setShown] = useState(() => cache.has(key));
   useEffect(() => {
@@ -182,7 +215,13 @@ export function usePageTranslation(key: string, paragraphs: readonly PageParagra
       let next: Cached = before !== undefined && before.plugin === plugin && before.optionsKey === optionsKey ? before : { plugin, optionsKey, byText: new Map(), partial: new Set() };
       publish(key, next);
       const pending = [...new Set(paragraphs.filter((paragraph) => paragraph.translate && (!next.byText.has(paragraph.text) || next.partial.has(paragraph.text))).map((paragraph) => paragraph.text))];
-      if (pending.length === 0) return;
+      if (pending.length === 0) {
+        void saveTranslation(session, key, next, true, false);
+        return;
+      }
+      // Saved as "not finished" during the run (at most each 2 s): if the app closes, the run goes on next time.
+      let lastSave = 0;
+      void saveTranslation(session, key, next, false, false);
       await plugins.transformList(plugin, pending, (start, results, partial = false) => {
         const byText = new Map(next.byText);
         const partials = new Set(next.partial);
@@ -194,12 +233,45 @@ export function usePageTranslation(key: string, paragraphs: readonly PageParagra
         });
         next = { ...next, byText, partial: partials };
         publish(key, next);
+        if (!partial && Date.now() - lastSave > 2000) {
+          lastSave = Date.now();
+          void saveTranslation(session, key, next, false, false);
+        }
       });
+      // Done, cancelled, or failed: the run does not go on by itself (Translate again goes on with the rest).
+      void saveTranslation(session, key, next, true, false);
     },
-    [key, paragraphs, plugins],
+    [key, paragraphs, plugins, session],
   );
+  // The saved translation of the page, after the app opens again; a run that the app closed during goes on.
+  const runRef = useRef(run);
+  runRef.current = run;
+  const enabled = plugins.plugins.map((plugin) => plugin.name).join(" ");
+  const [loaded, setLoaded] = useState<TranslationFile | null>(null);
+  useEffect(() => {
+    if (cache.has(key)) return;
+    let live = true;
+    void loadTranslation(session, key).then((file) => {
+      if (!live || file === null || cache.has(key)) return;
+      publish(key, { plugin: file.plugin, optionsKey: file.optionsKey, byText: new Map(Object.entries(file.byText)), partial: new Set() });
+      if (!file.hidden) setShown(true);
+      setLoaded(file);
+    });
+    return () => void (live = false);
+  }, [key, session]);
+  useEffect(() => {
+    if (loaded === null || loaded.finished || loaded.hidden || paragraphs.length === 0) return;
+    if (!enabled.split(" ").includes(loaded.plugin) || plugins.resultKey(loaded.plugin) !== loaded.optionsKey) return;
+    setLoaded(null);
+    void runRef.current(loaded.plugin);
+  }, [loaded, paragraphs, enabled, plugins]);
+  const hide = () => {
+    setShown(false);
+    const value = cache.get(key);
+    if (value !== undefined) void saveTranslation(session, key, value, true, true);
+  };
   const texts = shown ? textsOf(state, paragraphs) : null;
-  return { texts, run, hide: () => setShown(false), shown: shown && state !== null };
+  return { texts, run, hide, shown: shown && state !== null };
 }
 
 /** The space between the translation column and the page (or its margin), in page units. */

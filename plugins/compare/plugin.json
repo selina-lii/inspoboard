@@ -3,6 +3,11 @@
   "title": "Compare",
   "version": "0.2.0",
   "exec": "inspoboard-compare",
-  "capabilities": ["compare-text"],
-  "lab": true
+  "capabilities": [
+    "compare-text"
+  ],
+  "lab": true,
+  "description": "Shows the differences between two items side by side, word by word. Spaces and line breaks are not compared, so two PDFs with the same text and a different layout are the same. Lab: experimental.",
+  "author": "Inspoboard",
+  "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/compare"
 }

@@ -29,4 +29,4 @@ rm -f "<plugins folder>/web/inspoboard-web"
 cp target/release/inspoboard-web plugin.json "<plugins folder>/web/"
 ```
 
-For development (the test plugins folder `data/plugins`): `npm run plugin:web:dev-install`.
+For development (the test plugins folder `data/plugins`): `npm run plugins -- web --dev`.

@@ -8,10 +8,12 @@
 
 import type { NodeProps } from "@xyflow/react";
 import { CalendarDays, ChevronLeft, ChevronRight, GripHorizontal } from "lucide-react";
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { CALENDAR, gridDays, monthOf, monthTitle, monthsInView, stepView, viewTitle, WEEK, WEEKDAYS, weekDays, weekStripHeight, YEAR, yearMonthCorner } from "../../core/groups";
 import { CALENDAR_VIEWS, type CalendarView } from "../../core/types";
 import { GroupName, useBoardCallbacks, type BoardNodeData, type FlowNode } from "./nodes";
+import type { DayScroll } from "./boardModel";
+import { t } from "../i18n/i18n";
 
 const VIEW_NAMES: Record<CalendarView, string> = { week: "Week", month: "Month", year: "Year" };
 const STEP_TIPS: Record<CalendarView, [string, string]> = { week: ["Week before", "Week after"], month: ["Month before", "Month after"], year: ["Year before", "Year after"] };
@@ -143,16 +145,72 @@ function MonthGrid({ node, today, openWeek }: GridProps & { openWeek(day: string
           // A day of the month before or after: dimmed; its cards do not show here.
           const outside = !day.startsWith(node.month);
           const number = Number(day.slice(8));
+          const scroll = outside ? undefined : node.dayScrolls.find((one) => one.day === day);
           return (
-            <div key={slot} className={`calendar-cell${outside ? " outside" : ""}${day === today ? " today" : ""}${slot % 7 === 0 || slot % 7 === 6 ? " weekend" : ""}`}>
+            <div
+              key={slot}
+              className={`calendar-cell${outside ? " outside" : ""}${day === today ? " today" : ""}${slot % 7 === 0 || slot % 7 === 6 ? " weekend" : ""}`}
+              data-day-scroll={scroll === undefined ? undefined : `${scroll.calendarId}:${day}`}
+            >
               <button className="calendar-day nodrag" data-tip="Open this week" onClick={openWeek(day)} onDoubleClick={(event) => event.stopPropagation()}>
                 {number === 1 ? `${monthTitle(day.slice(0, 7)).split(" ")[0]!.slice(0, 3)} 1` : number}
               </button>
+              {scroll !== undefined && <DayScrollBar scroll={scroll} />}
             </div>
           );
         })}
       </div>
     </>
+  );
+}
+
+/**
+ * The scroll bar of a day with more cards than it shows (month view). The wheel over the day or its cards scrolls too
+ * (BoardView). A drag of the thumb scrolls; a click on the bar above or below the thumb goes one page.
+ */
+function DayScrollBar({ scroll }: { scroll: DayScroll }) {
+  const callbacks = useBoardCallbacks();
+  const track = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ pointerY: number; first: number } | null>(null);
+  const { calendarId, day, first, shown, total } = scroll;
+  const last = total - shown;
+  const go = (to: number) => {
+    const next = Math.min(Math.max(0, Math.round(to)), last);
+    if (next !== first) callbacks.onDayScroll(calendarId, day, next);
+  };
+  return (
+    <div
+      ref={track}
+      className="calendar-scroll nodrag nopan"
+      data-tip={t("Cards {0}–{1} of {2}: scroll to see the others", first + 1, first + shown, total)}
+      onPointerDown={(event) => {
+        event.stopPropagation();
+        if (event.button !== 0 || event.target !== track.current) return;
+        const box = track.current.getBoundingClientRect();
+        const thumbTop = box.top + (first / total) * box.height;
+        go(event.clientY < thumbTop ? first - shown : first + shown);
+      }}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <div
+        className="calendar-scroll-thumb"
+        style={{ top: `${(first / total) * 100}%`, height: `${(shown / total) * 100}%` }}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.stopPropagation();
+          event.currentTarget.setPointerCapture(event.pointerId);
+          drag.current = { pointerY: event.clientY, first };
+        }}
+        onPointerMove={(event) => {
+          const from = drag.current;
+          const height = track.current?.getBoundingClientRect().height ?? 0;
+          if (from === null || height === 0) return;
+          go(from.first + ((event.clientY - from.pointerY) / height) * total);
+        }}
+        onPointerUp={() => (drag.current = null)}
+        onPointerCancel={() => (drag.current = null)}
+      />
+    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 // Plugins section of the settings dialog: the plugins folder, each plugin, and its actions.
 
-import { ChevronDown, ChevronRight, FolderOpen, LoaderCircle, RefreshCw, X } from "lucide-react";
+import { Blocks, ChevronDown, ChevronRight, FolderOpen, LoaderCircle, RefreshCw, X } from "lucide-react";
 import { useState } from "react";
 import { usePlugins } from "./pluginsContext";
 import { pluginIcon } from "./PluginMenu";
@@ -19,6 +19,11 @@ export function PluginSettings() {
         <button className="icon-button small" data-tip={open ? "Hide plugin details" : "Show plugin details"} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
           {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </button>
+        {plugins.manager !== null && (
+          <button className="icon-button small" data-tip="Manage plugins: import, turn on and off, remove" onClick={() => plugins.openManager()}>
+            <Blocks size={14} />
+          </button>
+        )}
         <button className="icon-button small" data-tip="Read the plugins folder again" onClick={() => void plugins.reload()}>
           <RefreshCw size={14} />
         </button>
@@ -27,7 +32,7 @@ export function PluginSettings() {
         </button>
       </div>
       <div className="setting-help plugin-folder" title={plugins.folder ?? undefined}>
-        {plugins.folder ?? <span className="has-tip" data-tip="Plugins are optional programs that you install by hand.">No plugins folder</span>}
+        {plugins.folder ?? <span className="has-tip" data-tip="Plugins are optional programs. Import them in the Plugins window (menu bar: Plugins).">No plugins folder</span>}
       </div>
       {plugins.plugins.length === 0 && plugins.folder !== null && <div className="setting-help">No plugins in this folder.</div>}
       {plugins.plugins.map((plugin) => {

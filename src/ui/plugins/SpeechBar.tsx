@@ -191,9 +191,17 @@ export function SpeechBar() {
 export function SpokenText({ text, sentence }: { text: string; sentence: Sentence }) {
   const speech = useSpeech();
   const mark = useRef<HTMLElement>(null);
-  useEffect(() => mark.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), [sentence.start]);
+  useEffect(() => {
+    mark.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [sentence.start]);
   // "Show the text that is read now" (the read-aloud bar): the sentence goes to the middle of the view.
-  useEffect(() => onShowSpoken(() => mark.current?.scrollIntoView({ block: "center", behavior: "smooth" })), []);
+  useEffect(
+    () =>
+      onShowSpoken(() => {
+        mark.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+      }),
+    [],
+  );
   const sentences = speech?.state?.sentences ?? [sentence];
   const { settings } = useSessionState();
   // The "ready" cursor: after the last sentence whose audio is ready (only while it is ahead of the current one).
@@ -230,7 +238,9 @@ export function SpokenText({ text, sentence }: { text: string; sentence: Sentenc
  */
 export function LineMarkedText({ text, line, onLine }: { text: string; line: number; onLine(line: number): void }) {
   const mark = useRef<HTMLDivElement>(null);
-  useEffect(() => mark.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), [line]);
+  useEffect(() => {
+    mark.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [line]);
   return (
     <div className="transformed-text spoken-text line-marked" dir="auto">
       {text.split("\n").map((content, index) =>

@@ -3,5 +3,10 @@
   "title": "Read aloud",
   "version": "0.1.0",
   "exec": "inspoboard-voice",
-  "capabilities": ["speak-text"]
+  "capabilities": [
+    "speak-text"
+  ],
+  "description": "Reads text aloud in English. Offline voices need the voice pack.",
+  "author": "Inspoboard",
+  "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/voice"
 }

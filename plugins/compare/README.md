@@ -13,7 +13,7 @@ Put two items in the compare bench (More ⋯ › Compare bench; drag cards onto 
 ## Build and install
 
 ```sh
-npm run plugin:compare
+npm run plugins -- compare
 ```
 
-Then copy `target/release/inspoboard-compare` and `plugin.json` into `<plugins folder>/compare/`, and restart the app. For the test vault: `npm run plugin:compare:dev-install`.
+Then copy `target/release/inspoboard-compare` and `plugin.json` into `<plugins folder>/compare/`, and restart the app. For the test vault: `npm run plugins -- compare --dev`.

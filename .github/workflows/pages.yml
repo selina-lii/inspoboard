@@ -1,0 +1,39 @@
+# Publishes the download page (site/) with GitHub Pages. It runs when site/ or the README pictures change on main,
+# or by hand (Actions tab → Pages → Run workflow). Turn it on once: Settings → Pages → Source: GitHub Actions.
+# Own domain: see site/README.md.
+name: Pages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["site/**", "docs/images/**", ".github/workflows/pages.yml"]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put the page together
+        run: |
+          mkdir -p _site/images
+          cp -r site/. _site/
+          cp docs/images/readme-tour.gif docs/images/readme-board.png docs/images/readme-dogs.jpg docs/images/readme-calendar.png docs/images/readme-buzzies.gif _site/images/
+          cp src-tauri/icons/128x128@2x.png _site/icon.png
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

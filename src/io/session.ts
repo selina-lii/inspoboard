@@ -19,12 +19,13 @@ import {
   type VaultMeta,
 } from "../core/format";
 import { GraphIndex } from "../core/graph";
-import { exportBundle, importBundle, readBundle } from "../core/bundle";
+import { exportBundle, importablePart, importBundle, imagesOf, readBundle } from "../core/bundle";
 import { newId } from "../core/ids";
 import { hasErrors, type Problem } from "../core/problems";
 import { Store } from "../core/store";
 import type { ActionContext } from "../core/actions";
-import type { Id, TableName, TableRecords } from "../core/types";
+import type { Id, ItemRecord, TableName, TableRecords } from "../core/types";
+import type { VaultLink } from "../core/vaultLinks";
 import { referenceProblems } from "../core/validate";
 import { vaultAccess, type Backend, type BackupEntry, type BackupInfo, type FileChange, type OpenedVault, type VaultAccess } from "./backend";
 import { Persister, tableOfPath, type PersistStatus } from "./persist";
@@ -146,6 +147,11 @@ export class Session {
     return this.state.meta.root;
   }
 
+  /** The full path of the vault folder. */
+  get root(): string {
+    return this.state.root;
+  }
+
   /**
    * Cmd+S / Ctrl+S: writes all unsaved changes now and makes a history snapshot.
    * The app saves by itself too. This only makes it happen at once.
@@ -167,6 +173,12 @@ export class Session {
   async deleteBackup(name: string): Promise<void> {
     if (this.state.readOnly) throw new Error("The vault is read-only.");
     await this.backend.deleteBackup(this.state.root, name);
+  }
+
+  /** Renames one backup folder. */
+  async renameBackup(from: string, to: string): Promise<void> {
+    if (this.state.readOnly) throw new Error("The vault is read-only.");
+    await this.backend.renameBackup(this.state.root, from, to);
   }
 
   /** Saves all changes, then copies the vault data into `<vault>/.backup/<time>/`. */
@@ -194,6 +206,13 @@ export class Session {
     return source === null ? null : this.backend.importImage(this.state.root, source);
   }
 
+  /** Asks for a video file and copies it into the vault (a background video). Returns its vault path, or null. */
+  async importVideo(): Promise<string | null> {
+    if (this.state.readOnly) return null;
+    const source = await this.backend.chooseVideo();
+    return source === null ? null : this.backend.importVideo(this.state.root, source);
+  }
+
   /** Copies an image file (dropped from the system) into the vault. Returns its vault path. */
   importImageFile(source: string): Promise<string> {
     if (this.state.readOnly) throw new Error("The vault is read-only.");
@@ -204,6 +223,16 @@ export class Session {
   pasteImages(): Promise<string[]> {
     if (this.state.readOnly) throw new Error("The vault is read-only.");
     return this.backend.pasteImages(this.state.root);
+  }
+
+  /** The note document of Apple Notes text on the system clipboard, or null. */
+  clipboardNotesText(): Promise<Uint8Array | null> {
+    return this.backend.clipboardNotesText();
+  }
+
+  /** Puts copied text on the system clipboard (Markdown, HTML, and Apple Notes text). False: not on this system. */
+  writeClipboardText(plain: string, html: string, notes: Uint8Array | null): Promise<boolean> {
+    return this.backend.writeClipboardText(plain, html, notes);
   }
 
   /** Saves a pasted or dropped image into the vault. Returns its vault path ("images/<name>"). */
@@ -271,6 +300,35 @@ export class Session {
     return this.backend.openInBrowser(url);
   }
 
+  /**
+   * Where a link to a vault goes (SPEC 2.3): "here" (this vault), "open" (the other vault is there), or why the link
+   * does not work: "missing" (no folder), "empty" (no vault in the folder), "other" (a different vault is there now).
+   */
+  async vaultLinkState(link: VaultLink): Promise<"here" | "open" | "missing" | "empty" | "other"> {
+    if (link.folder === this.root || link.root === this.rootId) return "here";
+    const found = await this.backend.vaultInfo(link.folder);
+    if (!found.found) return "missing";
+    if (found.root === null) return "empty";
+    return link.root !== undefined && found.root !== link.root ? "other" : "open";
+  }
+
+  /** Opens the vault of a vault link in its window (a new one, or the one that shows it), at the item of the link. */
+  openLinkedVault(link: VaultLink): Promise<void> {
+    return this.backend.openVaultWindow(link.folder, link.item);
+  }
+
+  /** The user picks a vault folder for a new vault link. Null: cancelled. A root of null: the folder holds no vault. */
+  async chooseVaultLink(): Promise<{ folder: string; root: Id | null } | null> {
+    const folder = await this.backend.chooseFolder("Select the vault to link to");
+    if (folder === null) return null;
+    return { folder, root: (await this.backend.vaultInfo(folder)).root };
+  }
+
+  /** A vault link of a different window asks this window to show an item. */
+  onJumpToItem(listener: (itemId: Id) => void): Promise<() => void> {
+    return this.backend.onJumpToItem(listener);
+  }
+
   /** Shows the app menu (menu bar) in the UI language: `translate` gives the text of each English text. */
   async translateMenu(translate: (text: string) => string): Promise<void> {
     const texts = await this.backend.menuTexts();
@@ -292,18 +350,37 @@ export class Session {
   }
 
   /**
-   * Imports a board bundle onto a board, as a card at (x, y): the user chooses the bundle folder. All records get new
-   * IDs (nothing in the vault is replaced). Returns the command to run, null if the user cancelled, or a problem.
+   * Imports another vault or a board bundle onto a board, as one board card at (x, y) (SPEC 8.2): the user chooses
+   * the folder. It takes the root board of that folder and all on it, their images, saved pages, PDFs, and marks. All
+   * records get new IDs: nothing in the vault is replaced. The other folder is only read. First the vault gets a
+   * backup ("_before-import"). Returns the command to run, null if the user cancelled, or a problem.
    */
-  async importBoardBundle(boardId: Id, x: number, y: number): Promise<{ command: Command } | { problem: string } | null> {
+  async importFolder(boardId: Id, x: number, y: number): Promise<VaultImport | { problem: string } | null> {
     if (this.state.readOnly) return { problem: "The vault is read-only." };
-    const folder = await this.backend.chooseFolder("Choose a board bundle folder to import");
+    const folder = await this.backend.chooseFolder("Choose a vault or a board bundle to import");
     if (folder === null) return null;
+    const clean = (path: string) => path.replace(/\/+$/, "");
+    const [from, root] = [clean(folder), clean(this.state.root)];
+    if (from === root || from.startsWith(`${root}/`) || root.startsWith(`${from}/`)) return { problem: "Choose a folder outside the open vault." };
     const { files, images } = await this.backend.readBundle(folder);
     const bundle = readBundle(new Map(Object.entries(files)));
     if ("problem" in bundle) return { problem: bundle.problem };
-    const paths = images.length === 0 ? {} : await this.backend.importBundleImages(this.state.root, folder, images);
-    return { command: importBundle(this.context, bundle, { boardId, x, y }, new Map(Object.entries(paths))).command };
+    const part = importablePart(bundle);
+    const used = new Set(imagesOf(part.store));
+    const backup = await this.backend.backupVault(this.state.root, "import");
+    const wanted = images.filter((path) => used.has(path));
+    const paths = wanted.length === 0 ? {} : await this.backend.importBundleImages(this.state.root, folder, wanted);
+    const made = importBundle(this.context, part, { boardId, x, y }, new Map(Object.entries(paths)));
+    // A vault root that has the name of a new vault ("Home") or none: the card gets the folder name.
+    const ops = made.command.ops.map((op) => {
+      if (op.table !== "items" || op.id !== made.rootId || op.after === null) return op;
+      const item = op.after as ItemRecord;
+      const name = item.name.trim();
+      return name === "" || name === "Home" ? { ...op, after: { ...item, name: from.slice(from.lastIndexOf("/") + 1) || name, codeName: false } } : op;
+    });
+    const pairs = [...made.ids].filter(([id]) => part.store.has("items", id));
+    const copied = pairs.length === 0 ? 0 : await this.backend.importItemFiles(this.state.root, folder, pairs);
+    return { command: { ...made.command, ops }, rootId: made.rootId, left: part.left, files: copied, backup: backup.path };
   }
 
   exportText(defaultName: string, content: string): Promise<string | null> {
@@ -466,6 +543,9 @@ function readOpened(text: string | undefined): Map<Id, string> {
 }
 
 /** Files for a new vault: a root item with no text. */
+/** The result of an import of another vault or a bundle (Session.importFolder). */
+export type VaultImport = { command: Command; rootId: Id; left: number; files: number; backup: string };
+
 export function newVaultFiles(): { path: string; content: string }[] {
   const rootId = newId();
   const root = { id: rootId, name: "Home", created: new Date().toISOString() };

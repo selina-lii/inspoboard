@@ -127,6 +127,14 @@ export function SettingsDialog({ section: firstSection = "appearance", onClose }
                 <label className="setting">
                   <input
                     type="checkbox"
+                    checked={settings.keepPasteFormat}
+                    onChange={(event) => void session.updateSettings({ keepPasteFormat: event.target.checked })}
+                  />
+                  <span>Keep formatting when pasting (Apple Notes, web pages)</span>
+                </label>
+                <label className="setting">
+                  <input
+                    type="checkbox"
                     checked={settings.readerInvertImages}
                     onChange={(event) => void session.updateSettings({ readerInvertImages: event.target.checked })}
                   />

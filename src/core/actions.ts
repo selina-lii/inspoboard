@@ -5,11 +5,12 @@
 import { emptyCommand, makeOp, type Command, type Op } from "./commands";
 import type { IdSource } from "./ids";
 import { uniqueCode } from "./names";
-import { outlineCleanupOps, outlineRows, withoutOutline } from "./outline";
+import { outlineRows, withoutOutline } from "./outline";
 import type { GraphIndex } from "./graph";
 import { roundBoard } from "./stamps";
 import type { Store } from "./store";
 import {
+  type BoardStyle,
   type Id,
   type ItemRecord,
   type MediaInfo,
@@ -176,6 +177,32 @@ export function setGroupFilled(context: ActionContext, placeId: Id, filled: bool
   return { label: "Change group look", ops: [makeOp("links", placeId, before, after)] };
 }
 
+/** The size of a bubble: a square with about the area of the card (so its text still fits). */
+export const BUBBLE_SIZE = { min: 80, max: 420 } as const;
+
+/**
+ * Cards as bubbles (`on`), or as cards again. A card that becomes a bubble becomes a square of about its area, at
+ * the same center (a bubble is round). A bubble that becomes a card keeps its size. One command for all the cards.
+ */
+export function setBubble(context: ActionContext, placeIds: readonly Id[], on: boolean): Command {
+  const ops: Op[] = [];
+  for (const placeId of placeIds) {
+    const before = requirePlace(context, placeId);
+    if ((before.bubble === true) === on) continue;
+    const after: PlaceLink = { ...before };
+    if (on) {
+      after.bubble = true;
+      const size = Math.round(Math.min(BUBBLE_SIZE.max, Math.max(BUBBLE_SIZE.min, Math.sqrt(before.w * before.h))));
+      after.x = before.x + (before.w - size) / 2;
+      after.y = before.y + (before.h - size) / 2;
+      after.w = size;
+      after.h = size;
+    } else delete after.bubble;
+    ops.push(makeOp("links", placeId, before, after));
+  }
+  return { label: on ? "Make bubbles" : "Make cards", ops };
+}
+
 /** Sets the web address of a link object. */
 export function setItemUrl(context: ActionContext, itemId: Id, url: string): Command {
   const before = requireRecord(context.store.get("items", itemId), "items", itemId);
@@ -237,7 +264,15 @@ export function threadOf(context: { store: Store; graph: GraphIndex }, commentId
 
 /** Deletes a comment with its replies (and their placements). Undo brings them back. */
 export function deleteThread(context: ActionContext, commentId: Id): Command {
-  return { ...completeItems(context, threadOf(context, commentId)), label: "Delete comment" };
+  const ops: Op[] = [];
+  for (const itemId of new Set(threadOf(context, commentId))) {
+    ops.push(...context.graph.parentsOf(itemId).map((place) => makeOp("links", place.id, place, null)));
+    // A comment inside a page: its inside link goes too.
+    const inside = context.graph.insideHomeOf(itemId);
+    if (inside !== undefined) ops.push(makeOp("links", inside.id, inside, null));
+    ops.push(...deleteItem(context, itemId).ops);
+  }
+  return { label: "Delete comment", ops };
 }
 
 /** Attaches an object (comment, link) to an item, or makes it free (null). */
@@ -252,20 +287,39 @@ export function attachItem(context: ActionContext, itemId: Id, target: Id | null
   return { label: target === null ? "Detach" : "Attach", ops: [makeOp("items", itemId, before, after)] };
 }
 
+/** True if the item is an action item: one of its cards (or its place inside a page) has the action item kind. */
+export function isActionItem(context: { graph: GraphIndex }, itemId: Id): boolean {
+  return context.graph.parentsOf(itemId).some((place) => place.view === "todo") || context.graph.insideHomeOf(itemId)?.view === "todo";
+}
+
 /**
- * Finishes action items: "Done" removes them. The item, its text, and its placements go. Undo brings them back.
+ * Finishes action items (SPEC 5.5): "Done" writes the time (`completed`) on the item. Its cards and its place inside a
+ * page stay, gray. "Not done" (reviveItems) removes the time. A delete of a completed action item puts it in the trash
+ * as usual. Undo removes the time.
  */
 export function completeItems(context: ActionContext, itemIds: readonly Id[]): Command {
   const ops: Op[] = [];
+  const now = context.now();
   for (const itemId of new Set(itemIds)) {
-    const places = context.graph.parentsOf(itemId);
-    ops.push(...places.map((place) => makeOp("links", place.id, place, null)), ...outlineCleanupOps(context, places));
-    // A small item inside a page: its inside link goes too.
-    const inside = context.graph.insideHomeOf(itemId);
-    if (inside !== undefined) ops.push(makeOp("links", inside.id, inside, null));
-    ops.push(...deleteItem(context, itemId).ops);
+    const before = context.store.get("items", itemId);
+    if (before === undefined || before.completed !== undefined) continue;
+    ops.push(makeOp("items", itemId, before, { ...before, completed: now }));
   }
   return { label: itemIds.length > 1 ? `Done (${itemIds.length})` : "Done", ops };
+}
+
+/** "Not done": completed action items become open action items again, at their places. */
+export function reviveItems(context: ActionContext, itemIds: readonly Id[]): Command {
+  const ops: Op[] = [];
+  for (const itemId of new Set(itemIds)) {
+    const before = context.store.get("items", itemId);
+    if (before === undefined || before.completed === undefined) continue;
+    const after: ItemRecord = { ...before };
+    delete after.completed;
+    delete after.completedInside;
+    ops.push(makeOp("items", itemId, before, after));
+  }
+  return { label: "Not done", ops };
 }
 
 /** Creates a new outline at a board point, with one new page as its first row. One command. */
@@ -530,7 +584,7 @@ export function moveIntoNote(context: ActionContext, stampPlaceId: Id, notePlace
   const y = clamp(origin.y - note.y, 0, Math.max(0, note.h - stampPlace.h));
   const after: PlaceLink = { ...withoutOutline(stampPlace), from: note.to, x: roundBoard(x), y: roundBoard(y) };
   delete after.p3;
-  return { label: "Move into note", ops: [makeOp("links", stampPlace.id, stampPlace, after), ...outlineCleanupOps(context, [stampPlace])] };
+  return { label: "Move into note", ops: [makeOp("links", stampPlace.id, stampPlace, after)] };
 }
 
 /** Moves the scribbles of a note out onto the board of the note card. They keep their place on the screen. */
@@ -567,6 +621,35 @@ export function setBackgroundOnBoard(context: ActionContext, boardId: Id, onBoar
 }
 
 /** The area of the cards of a board (board coordinates), or a default area if it has none. */
+/** Sets the drawn board of a board (a surface with a frame), or null (none). */
+export function setBoardStyle(context: ActionContext, boardId: Id, style: BoardStyle | null): Command {
+  const before = requireRecord(context.store.get("items", boardId), "items", boardId);
+  if (JSON.stringify(before.boardStyle ?? null) === JSON.stringify(style)) return emptyCommand("Change board style");
+  const after: ItemRecord = { ...before };
+  if (style === null) delete after.boardStyle;
+  else after.boardStyle = style.color === undefined ? { surface: style.surface, frame: style.frame } : { surface: style.surface, frame: style.frame, color: style.color };
+  return { label: style === null ? "Remove board style" : "Change board style", ops: [makeOp("items", boardId, before, after)] };
+}
+
+/** Sets the background video of a board (a vault path "images/<name>.mp4"), or null (none). */
+export function setBackgroundVideo(context: ActionContext, boardId: Id, video: string | null): Command {
+  const before = requireRecord(context.store.get("items", boardId), "items", boardId);
+  if ((before.backgroundVideo ?? null) === video) return emptyCommand("Change background");
+  const after: ItemRecord = { ...before };
+  if (video === null) delete after.backgroundVideo;
+  else after.backgroundVideo = video;
+  return { label: video === null ? "Remove background video" : "Background video", ops: [makeOp("items", boardId, before, after)] };
+}
+
+/** The box of a drawn board (board coordinates): the area of the cards with a margin, and at least 1200 × 800. */
+export function boardStyleBox(context: { store: Store; graph: GraphIndex }, boardId: Id): { x: number; y: number; w: number; h: number } {
+  const area = cardsArea(context, boardId);
+  const margin = 200;
+  const w = Math.max(1200, area.w + 2 * margin);
+  const h = Math.max(800, area.h + 2 * margin);
+  return { x: area.x + area.w / 2 - w / 2, y: area.y + area.h / 2 - h / 2, w, h };
+}
+
 export function cardsArea(context: { store: Store; graph: GraphIndex }, boardId: Id): { x: number; y: number; w: number; h: number } {
   const places = context.graph.childrenOf(boardId);
   if (places.length === 0) return { x: -600, y: -400, w: 1200, h: 800 };
@@ -633,7 +716,7 @@ export function collapseAll(context: ActionContext, boardId: Id): Command {
 /** Removes records from a board. The records stay. Only the place links are deleted. */
 export function removeFromBoard(context: ActionContext, placeIds: readonly Id[]): Command {
   const places = placeIds.map((placeId) => requirePlace(context, placeId));
-  const ops = [...places.map((place) => makeOp("links", place.id, place, null)), ...outlineCleanupOps(context, places)];
+  const ops = places.map((place) => makeOp("links", place.id, place, null));
   return { label: "Remove from board", ops };
 }
 

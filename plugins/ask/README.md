@@ -33,7 +33,7 @@ cp target/release/inspoboard-ask plugin.json "<plugins folder>/ask/"
 ```
 
 - Release app: select the plugins folder in Settings → Plugins.
-- Development app: the plugins folder is `data/plugins/` in the repository (`npm run plugin:ask:dev-install`).
+- Development app: the plugins folder is `data/plugins/` in the repository (`npm run plugins -- ask --dev`).
 
 The packs go into `<plugins folder>/ask/packs/`.
 

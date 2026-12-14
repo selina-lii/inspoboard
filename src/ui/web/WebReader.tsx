@@ -285,7 +285,19 @@ export function WebReader({ page, onClose, onSaveAgain }: Props) {
     );
 
     // Ctrl+click works as ⌘-click (links, linked passages): on macOS it is a right-click, with no click event.
-    doc.addEventListener("contextmenu", (event) => void ctrlClickAsCommandClick(event), true);
+    // A right-click on a highlight: its menu (remove, color).
+    doc.addEventListener(
+      "contextmenu",
+      (event) => {
+        if (event.ctrlKey) return void ctrlClickAsCommandClick(event);
+        const [x, y] = toApp(event.clientX, event.clientY);
+        if (sheet.current?.highlightMenu(x, y) === true) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      },
+      true,
+    );
     doc.addEventListener("mouseup", () => {
       const selection = doc.getSelection();
       const pageItem: string | undefined = page.itemId;
@@ -494,6 +506,7 @@ export function WebReader({ page, onClose, onSaveAgain }: Props) {
           focus={spokenMark?.boxes ?? null}
           focusKey={spokenStart}
           findFocus={find.focus}
+          selection={() => selectedText.current}
           onTyping={() => (mode === "comment" || mode === "note") && setMode("select")}
           onPlaced={() => !modeSticky && setMode("select")}
           onZoom={(value) => setZoom(value)}

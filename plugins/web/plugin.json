@@ -3,5 +3,11 @@
   "title": "Web pages",
   "version": "0.1.0",
   "exec": "inspoboard-web",
-  "capabilities": ["save-page", "media-info"]
+  "capabilities": [
+    "save-page",
+    "media-info"
+  ],
+  "description": "Saves a web page as one file in the vault, to read it offline. Reads the title, the artist, and the cover of a media link (on a click).",
+  "author": "Inspoboard",
+  "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/web"
 }

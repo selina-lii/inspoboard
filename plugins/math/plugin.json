@@ -3,5 +3,10 @@
   "title": "Math to words",
   "version": "0.1.0",
   "exec": "inspoboard-math",
-  "capabilities": ["math-text"]
+  "capabilities": [
+    "math-text"
+  ],
+  "description": "Says formulas as short words (MathCAT, ClearSpeak), for read-aloud and the formula notes. Offline.",
+  "author": "Inspoboard",
+  "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/math"
 }

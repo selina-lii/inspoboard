@@ -12,6 +12,8 @@ import {
   PenLine,
   Reply,
 } from "lucide-react";
+import { FolderOpen } from "lucide-react";
+import { VAULT_URL_PREFIX } from "../../core/vaultLinks";
 import { useState, type CSSProperties, type SVGProps } from "react";
 import { FlashFace, QuoteFace, shortTime } from "../app/smallFace";
 import { isComposing } from "../app/keys";
@@ -105,7 +107,8 @@ export function WebLinkCard({ node, selected, editing, title, className, style }
   const local = isLocalPath(node.url);
   // A saved page with notes: the card is solid blue, and a double-click opens the saved copy.
   const annotated = useAnnotated(useSession(), node.recordId, node.url);
-  const Icon = local ? FileIcon : Globe;
+  // A link to a different vault (SPEC 2.3) has a folder icon.
+  const Icon = node.url.startsWith(VAULT_URL_PREFIX) ? FolderOpen : local ? FileIcon : Globe;
   if (editing === "title" || editing === "url") {
     return (
       <div className={`${className} editing-link`} style={style}>
@@ -171,22 +174,23 @@ export function hostOf(url: string): string {
   }
 }
 
-/** An action item: half-transparent fluorescent film. "Done" removes it. Double-click to write. */
-export function TodoCard({ id, node, selected, editing, text, className }: ObjectProps) {
+/** An action item: half-transparent fluorescent film. "Done" makes it gray (right-click → "Not done"). Double-click to write. */
+export function TodoCard({ id, node, selected, editing, text, className, style }: ObjectProps) {
   const callbacks = useBoardCallbacks();
   const color = node.color ?? "#f4ff3a";
   // Folded: one line of text, no Done button. While it is edited, it opens.
   const folded = isCollapsed(node) && editing !== "body";
   return (
     <div
-      className={`${className}${editing === "body" ? " todo-editing" : ""}${folded ? " todo-folded" : ""}`}
-      style={{ background: `${color}8c`, borderColor: color }}
+      className={`${className}${editing === "body" ? " todo-editing" : ""}${folded ? " todo-folded" : ""}${node.completed ? " todo-completed" : ""}`}
+      // A bubble: the colors from its film color (a done item: gray), and the beat from the card.
+      style={className.includes(" bubble") ? ({ ...style, "--bubble-color": node.completed ? "#a1a1a6" : color } as CSSProperties) : node.completed ? undefined : { background: `${color}8c`, borderColor: color }}
       onDoubleClick={(event) => (event.stopPropagation(), !callbacks.readOnly && callbacks.onStartEdit(id, "body"))}
     >
       <Resizer node={node} selected={selected} />
       <HiddenHandle />
-      {!callbacks.readOnly && !folded && (
-        <button className="todo-done card-hover-only nodrag" data-tip="Done: remove it (undo brings it back)" data-tip-end onClick={(event) => (event.stopPropagation(), callbacks.onDone(node.recordId))}>
+      {!callbacks.readOnly && !folded && !node.completed && (
+        <button className="todo-done card-hover-only nodrag" data-tip="Done: it turns gray (right-click → Not done brings it back)" data-tip-end onClick={(event) => (event.stopPropagation(), callbacks.onDone(node.recordId))}>
           <Check size={13} />
         </button>
       )}
@@ -270,7 +274,7 @@ export function QuoteCard({ id, node, selected, editing, title, text, className,
         sourceEditor={editing === "title" ? <TitleInput node={node} placeholder="Source (optional)" /> : undefined}
       >
         {!callbacks.readOnly && node.placeId !== null && editing === null && (
-          <button className="card-icon card-hover-only quote-fold nodrag" data-tip="Fold into a bubble" data-tip-end onClick={(event) => (event.stopPropagation(), callbacks.onToggleExpanded(node.placeId!, false))}>
+          <button className="card-icon card-hover-only quote-fold nodrag" data-tip="Fold the quote" data-tip-end onClick={(event) => (event.stopPropagation(), callbacks.onToggleExpanded(node.placeId!, false))}>
             <Minimize2 size={11} />
           </button>
         )}

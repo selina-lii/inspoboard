@@ -13,7 +13,7 @@
 import { makeOp, type Command, type Op } from "./commands";
 import type { ActionContext } from "./actions";
 import { decodeVault, encodeVault, FORMAT_VERSION, type VaultFiles } from "./format";
-import type { GraphIndex } from "./graph";
+import { GraphIndex } from "./graph";
 import { linearize } from "./linearize";
 import type { Words } from "./words";
 import { Store } from "./store";
@@ -140,7 +140,7 @@ export function importBundle(
   bundle: { store: Store; root: Id },
   target: { boardId: Id; x: number; y: number },
   imagePaths: ReadonlyMap<string, string> = new Map(),
-): { command: Command; rootId: Id } {
+): { command: Command; rootId: Id; ids: ReadonlyMap<Id, Id> } {
   const source = bundle.store;
   const ids = new Map<Id, Id>();
   const newId = (id: Id): Id => {
@@ -192,7 +192,17 @@ export function importBundle(
   const home: PlaceLink = { id: placeId, kind: "place", from: target.boardId, to: rootId, view: "page", x: target.x, y: target.y, w: 240, h: 320 };
   ops.push(makeOp("links", placeId, null, home));
   const name = source.get("items", bundle.root)?.name ?? "";
-  return { command: { label: `Import board${name !== "" ? ` "${name}"` : ""}`, ops }, rootId };
+  return { command: { label: `Import board${name !== "" ? ` "${name}"` : ""}`, ops }, rootId, ids };
+}
+
+/**
+ * The part of a vault or bundle that an import takes (SPEC 8.2): its root board and all on it (collectBoard). Its
+ * trash, its lost-and-found items, and older completed items (they have no card) stay out. `left` is the number of
+ * items that stay out.
+ */
+export function importablePart(bundle: { store: Store; root: Id }): { store: Store; root: Id; left: number } {
+  const store = collectBoard(bundle.store, new GraphIndex(bundle.store), bundle.root);
+  return { store, root: bundle.root, left: bundle.store.count("items") - store.count("items") };
 }
 
 /**

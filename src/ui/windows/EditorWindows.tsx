@@ -4,7 +4,8 @@
 
 import { Link2, LocateFixed, Maximize2, X } from "lucide-react";
 import { useRef, type PointerEvent } from "react";
-import { renameItem } from "../../core/actions";
+import { isActionItem, renameItem } from "../../core/actions";
+import { DoneToggle } from "../app/smallFace";
 import type { Id } from "../../core/types";
 import { CommitField } from "../app/fields";
 import { useRunCommand, useSession, useSessionState, useStoreRevision } from "../app/sessionContext";
@@ -126,6 +127,7 @@ function EditorWindow({ state, onChange, onFocus, onClose }: WindowProps) {
         {overlay !== undefined && <TransformedChip itemId={state.itemId} overlay={overlay} />}
         {hiddenOverlay !== undefined && <HiddenTransformChip itemId={state.itemId} overlay={hiddenOverlay} />}
         {(overlay === undefined || side) && <MarkTools compact onHighlightSelection={() => editor.current?.highlightSelection() ?? false} />}
+        {!readOnly && isActionItem(session, state.itemId) && <DoneToggle itemId={state.itemId} size={14} className="icon-button small" />}
         <button className="icon-button small" data-tip="Link selected text (⌘K)" disabled={readOnly || (overlay !== undefined && !side)} onClick={() => editor.current?.linkSelection()}>
           <Link2 size={14} />
         </button>
@@ -157,7 +159,7 @@ function EditorWindow({ state, onChange, onFocus, onClose }: WindowProps) {
       </div>
       {item !== undefined && <DuplicateWarning itemId={state.itemId} />}
       {item !== undefined && <FrozenBar itemId={state.itemId} />}
-      {showItemDates && item !== undefined && <ItemInfo itemId={state.itemId} />}
+      {(showItemDates || isActionItem(session, state.itemId)) && item !== undefined && <ItemInfo itemId={state.itemId} />}
       <div className="editor-window-body">
         {item !== undefined && <ItemBody itemId={state.itemId} readOnly={readOnly} editorRef={editor} autoFocus />}
       </div>

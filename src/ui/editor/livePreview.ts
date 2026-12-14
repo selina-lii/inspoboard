@@ -85,6 +85,17 @@ function buildDecorations(view: EditorView): DecorationSet {
         ranges.push(hide.range(end - 4, end));
       }
     }
+    // Colored text: <span style="color: #rrggbb">text</span> (a paste from Apple Notes gives it). Tags as for <u>.
+    for (const match of text.matchAll(/<span style="color: ?(#[0-9a-fA-F]{6})">((?:(?!<\/?span)[^\n])+?)<\/span>/g)) {
+      const start = from + match.index;
+      const end = start + match[0].length;
+      const open = match[0].length - match[2]!.length - 7;
+      ranges.push(Decoration.mark({ attributes: { style: `color: ${match[1]}` } }).range(start + open, end - 7));
+      if (!active.has(state.doc.lineAt(start).number)) {
+        ranges.push(hide.range(start, start + open));
+        ranges.push(hide.range(end - 7, end));
+      }
+    }
   }
   return Decoration.set(ranges, true);
 }
@@ -113,6 +124,15 @@ export function linkTargetAt(state: EditorState, position: number): { kind: "ite
   if (url === null) return null;
   const match = /^(item|link):([0-9a-z]{12})$/.exec(state.doc.sliceString(url.from, url.to));
   return match ? { kind: match[1] as "item" | "link", id: match[2]! } : null;
+}
+
+/** The URL of a link to a different vault ("vault:…", SPEC 2.3) at a position. Null if none. */
+export function vaultUrlAt(state: EditorState, position: number): string | null {
+  let node = syntaxTree(state).resolveInner(position, 1);
+  while (node.parent !== null && node.name !== "Link") node = node.parent;
+  const url = node.name === "Link" ? node.getChild("URL") : null;
+  const target = url === null ? "" : state.doc.sliceString(url.from, url.to);
+  return target.startsWith("vault:") ? target : null;
 }
 
 /** A web address at a position: the target of a Markdown link, or a plain "https://…" in the text. Null if none. */

@@ -25,7 +25,37 @@ export type PluginDetails = {
   icon: string;
   options: PluginOption[];
   actions: PluginAction[];
+  /** Protocol 2: the tools (docs/PLUGIN-PROTOCOL-2.md section 4). Empty for protocol 1. */
+  tools: PluginTool[];
 };
+
+/** One input of a tool: a box that the user fills. */
+export type ToolInput = {
+  key: string;
+  /** "folder": the user chooses a folder in the system dialog (only plugins with `data: "folders"`). */
+  kind: "text" | "choice" | "url" | "folder";
+  label: string;
+  placeholder: string;
+  /** The longest text (characters), or null. */
+  maxLength: number | null;
+  required: boolean;
+  default: string;
+  choices: PluginChoice[];
+  /** A `folder` input: the plugin writes in it (the grant is read and write). */
+  write: boolean;
+};
+
+/** A tool: one thing that the user does with a plugin. */
+export type PluginTool = { id: string; title: string; inputs: ToolInput[]; output: "text" | "results" | "table"; places: string[] };
+
+export type ToolBadge = { text: string; tone: "warning" | "info" };
+export type ToolResult = { title: string; subtitle: string; body: string; score: number | null; tags: string[]; badges: ToolBadge[]; link: string | null };
+
+/** The output of a tool call, checked (plugin output is not trusted). */
+export type ToolOutput =
+  | { kind: "results"; summary: string; results: ToolResult[] }
+  | { kind: "text"; text: string }
+  | { kind: "table"; columns: string[]; rows: string[][] };
 
 /** `partial`: a transform plugin sends the text so far for one input text (its index in the call). */
 export type PluginProgress = { done: number; total: number; label: string; partial: { index: number; text: string } | null };
@@ -61,8 +91,81 @@ export function readDetails(value: unknown, fallbackTitle: string): PluginDetail
     icon: asString(record.icon, ""),
     options,
     actions,
+    tools: readTools(record.tools),
   };
 }
+
+const MAX_TOOL_TEXT = 20_000;
+
+function readTool(entry: unknown): PluginTool[] {
+  const tool = asRecord(entry);
+  if (typeof tool.id !== "string" || tool.id === "") return [];
+  const inputs = asArray(tool.inputs).flatMap((item): ToolInput[] => {
+    const input = asRecord(item);
+    if (typeof input.key !== "string" || (input.kind !== "text" && input.kind !== "choice" && input.kind !== "url" && input.kind !== "folder")) return [];
+    const choices = asArray(input.choices).flatMap((choice): PluginChoice[] => {
+      const fields = asRecord(choice);
+      return typeof fields.value === "string" ? [{ value: fields.value, label: asString(fields.label, fields.value) }] : [];
+    });
+    if (input.kind === "choice" && choices.length === 0) return [];
+    const fallback = input.kind === "choice" ? choices[0]!.value : "";
+    const preferred = asString(input.default, fallback);
+    return [
+      {
+        key: input.key,
+        kind: input.kind,
+        label: asString(input.label, input.key),
+        placeholder: asString(input.placeholder, ""),
+        maxLength: typeof input.maxLength === "number" && input.maxLength > 0 ? Math.floor(input.maxLength) : null,
+        required: input.required === true,
+        default: input.kind === "folder" ? "" : input.kind === "choice" && !choices.some((choice) => choice.value === preferred) ? fallback : preferred,
+        choices,
+        write: input.kind === "folder" && input.write === true,
+      },
+    ];
+  });
+  const output = tool.output === "text" || tool.output === "table" ? tool.output : "results";
+  const places = asArray(tool.places).filter((place): place is string => typeof place === "string");
+  return [{ id: tool.id, title: asString(tool.title, tool.id), inputs, output, places }];
+}
+
+/** The tools in an `info` reply. */
+export function readTools(value: unknown): PluginTool[] {
+  return asArray(value).slice(0, 50).flatMap(readTool);
+}
+
+function clip(value: unknown, limit = MAX_TOOL_TEXT): string {
+  return typeof value === "string" ? value.slice(0, limit) : "";
+}
+
+/** The output of a tool call. Bad parts are dropped; links are https only. */
+export function readToolOutput(kind: PluginTool["output"], value: unknown): ToolOutput {
+  const record = asRecord(value);
+  if (kind === "text") return { kind: "text", text: clip(record.text) };
+  if (kind === "table") {
+    const columns = asArray(record.columns).slice(0, 30).map((column) => clip(column, 200));
+    const rows = asArray(record.rows)
+      .slice(0, MAX_LIST)
+      .map((row) => asArray(row).slice(0, columns.length).map((cell) => (typeof cell === "number" ? String(cell) : clip(cell, 2000))));
+    return { kind: "table", columns, rows };
+  }
+  const results = asArray(record.results)
+    .slice(0, MAX_LIST)
+    .flatMap((entry): ToolResult[] => {
+      const result = asRecord(entry);
+      if (typeof result.title !== "string") return [];
+      const score = typeof result.score === "number" && Number.isFinite(result.score) ? Math.min(1, Math.max(0, result.score)) : null;
+      const link = typeof result.link === "string" && /^https:\/\/[^\s]+$/.test(result.link) ? result.link : null;
+      const badges = asArray(result.badges).flatMap((badge): ToolBadge[] => {
+        const fields = asRecord(badge);
+        return typeof fields.text === "string" ? [{ text: fields.text.slice(0, 60), tone: fields.tone === "warning" ? "warning" : "info" }] : [];
+      });
+      const tags = asArray(result.tags).filter((tag): tag is string => typeof tag === "string").map((tag) => tag.slice(0, 60)).slice(0, 12);
+      return [{ title: result.title.slice(0, 300), subtitle: clip(result.subtitle, 300), body: clip(result.body, 4000), score, tags, badges: badges.slice(0, 6), link }];
+    });
+  return { kind: "results", summary: clip(record.summary, 2000), results };
+}
+
 
 /** The texts of a "transform" reply. It must have one string for each input text. */
 export function readTexts(value: unknown, count: number): string[] {

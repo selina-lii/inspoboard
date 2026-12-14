@@ -10,12 +10,12 @@
 // - Marks (highlights and the spoken sentence) are boxes over the text (multiply blend), not CSS highlights: WebKit can leave old
 //   CSS highlights painted after a change.
 
-import { Lock, ArrowLeft, Contrast, Eraser, Highlighter, Maximize2, Minus, MousePointer2, PenLine, Plus, Redo2, Undo2 } from "lucide-react";
+import { Lock, ArrowLeft, Contrast, Eraser, Highlighter, Maximize2, Minus, MousePointer2, PenLine, Plus, Redo2, Type, Undo2 } from "lucide-react";
 import { nanoid } from "nanoid";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { useRunCommand, useSession, useSessionState, useStoreRevision } from "../app/sessionContext";
-import { completeItems, deleteThread } from "../../core/actions";
+import { deleteThread } from "../../core/actions";
 import { useWorkspaceActions } from "../app/workspaceActions";
 import { createInside, insideEntries, moveInside, pointInside } from "../../core/inside";
 import type { Id } from "../../core/types";
@@ -30,6 +30,7 @@ import { boxesOf, clampZoom, COLOR_NAMES, FILL, INK, marginOf, readyMarkOf, ZOOM
 import { FindBar, findAll, usePageFind, type PageFind } from "./readerFind";
 import { useReaderNotes } from "./readerNotes";
 import { InsideCurves, InsideItemView } from "./insideItems";
+import { ContextMenu, type MenuRequest } from "../app/ContextMenu";
 
 export { boxesOf, clampZoom, COLOR_NAMES, FILL, INK, marginOf, readyMarkOf, ZOOM_RANGE, FindBar, findAll, usePageFind, useReaderNotes };
 export type { Box, Mark, ReaderMode, PageFind };
@@ -103,6 +104,7 @@ export function ReaderTools(props: ToolsProps) {
   const session = useSession();
   const { settings, readOnlyReason } = useSessionState();
   const { title, url, mode, color, readOnly, zoom } = props;
+  const textArmed = useSmallTool()?.view === "text";
   const tool = (id: ReaderMode, label: string, Icon: typeof MousePointer2, disabled = false) => (
     <button
       key={id}
@@ -137,6 +139,15 @@ export function ReaderTools(props: ToolsProps) {
       {tool("erase", "Eraser: click a scribble, a highlight, a comment, or a note", Eraser, readOnly)}
       {/* All small kinds (SPEC 1.1): choose one, then click the page or a margin. */}
       <SmallItemButton disabled={readOnly} selection={props.selection ?? (() => null)} />
+      {/* Plain text on the page (a text item inside the link object): no card, dark ink. Click, then click the page. */}
+      <button
+        className={`icon-button${textArmed ? " active" : ""}`}
+        data-tip="Text: click the page to write plain text on it"
+        disabled={readOnly}
+        onClick={() => armSmallTool(textArmed ? null : { view: "text", keep: false, anchor: null })}
+      >
+        <Type size={17} strokeWidth={1.75} />
+      </button>
       <span className="web-reader-colors" role="group" aria-label="Color">
         {NOTE_COLORS.map((name) => (
           <button key={name} className={`web-reader-color${color === name ? " active" : ""}`} style={{ background: INK[name] }} data-tip={COLOR_NAMES[name]} aria-label={COLOR_NAMES[name]} onClick={() => props.onColor(name)} />
@@ -218,6 +229,8 @@ type SheetProps = {
   onTyping?(): void;
   /** A comment or a note was placed: the reader ends the tool unless it stays on (double-click). */
   onPlaced?(): void;
+  /** The selected text of the page (a small item can point to it: the link button of its head). */
+  selection?: () => TextAnchor | null;
   /** The current match of "Find in page": the page scrolls to it at each new key. */
   findFocus?: { box: Box | null; key: number } | null;
   /** A zoom change from a gesture: the point under (clientX, clientY) stays in place. */
@@ -249,6 +262,8 @@ export type SheetApi = {
   viewWidth(): number;
   /** The element that scrolls (absolutely placed: the PDF viewer needs that). */
   element(): HTMLDivElement | null;
+  /** A right-click at a point of the app window: the menu of the highlight there. False: no highlight there. */
+  highlightMenu(clientX: number, clientY: number): boolean;
 };
 
 /** After a scroll of the user, read aloud does not scroll the page for this time (ms). */
@@ -268,7 +283,7 @@ function centerScroll(top: number, bottom: number, view: DOMRect): number {
   return bottom - top > view.height * 0.7 ? top - view.top - view.height * 0.1 : (top + bottom) / 2 - (view.top + view.height / 2);
 }
 
-export function ReaderSheet({ homeId, fitKey = 0, anchorBox, pageWidth, pageHeight: page, zoom, margin, mode, color, readOnly, notes, change, marks, focus, focusKey, findFocus = null, onTyping, onPlaced, onZoom, onZoomLayout, apiRef, onScroll, className, children, side = null, leftNotes = null, shadows = null }: SheetProps) {
+export function ReaderSheet({ homeId, fitKey = 0, anchorBox, pageWidth, pageHeight: page, zoom, margin, mode, color, readOnly, notes, change, marks, focus, focusKey, findFocus = null, selection, onTyping, onPlaced, onZoom, onZoomLayout, apiRef, onScroll, className, children, side = null, leftNotes = null, shadows = null }: SheetProps) {
   const pageHeight = Math.max(page, side?.height ?? 0);
   const { settings } = useSessionState();
   const session = useSession();
@@ -332,6 +347,7 @@ export function ReaderSheet({ homeId, fitKey = 0, anchorBox, pageWidth, pageHeig
       zoomAt,
       viewWidth: () => scroller.current?.clientWidth ?? 900,
       element: () => scroller.current,
+      highlightMenu: (clientX, clientY) => highlightMenuRef.current(clientX, clientY),
     };
     return () => {
       apiRef.current = null;
@@ -453,16 +469,56 @@ export function ReaderSheet({ homeId, fitKey = 0, anchorBox, pageWidth, pageHeig
   };
   void nanoid;
 
+  /** The highlight under a point of the app window (the last one drawn, if they overlap), or undefined. */
+  const highlightAt = (clientX: number, clientY: number) => {
+    const [x, y] = pagePoint(clientX, clientY);
+    const hit = [...marks].reverse().find((mark) => mark.color in FILL && mark.boxes.some((box) => x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height));
+    return hit === undefined ? undefined : notes.highlights.find((highlight) => highlight.id === hit.id);
+  };
   /** The eraser: removes the highlight under a point of the app window. */
   const eraseHighlightAt = (clientX: number, clientY: number) => {
-    const [x, y] = pagePoint(clientX, clientY);
-    const hit = marks.find((mark) => mark.color !== "spoken" && mark.color !== "find" && mark.color !== "find-current" && mark.color !== "link" && mark.boxes.some((box) => x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height));
+    const hit = highlightAt(clientX, clientY);
     if (hit !== undefined) change({ ...notes, highlights: notes.highlights.filter((highlight) => highlight.id !== hit.id) });
+  };
+  // Right-click on a highlight: a menu to remove it or change its color. (Ctrl+click stays ⌘-click: links, passages.)
+  const [menu, setMenu] = useState<MenuRequest | null>(null);
+  const notesNow = useRef(notes);
+  notesNow.current = notes;
+  /** Opens the highlight menu at a point of the app window. False: no highlight there (the click goes on). */
+  const highlightMenu = (clientX: number, clientY: number): boolean => {
+    if (readOnly) return false;
+    const hit = highlightAt(clientX, clientY);
+    if (hit === undefined) return false;
+    const update = (next: (list: WebNotes["highlights"]) => WebNotes["highlights"]) => change({ ...notesNow.current, highlights: next(notesNow.current.highlights) });
+    setMenu({
+      x: clientX,
+      y: clientY,
+      entries: [
+        { label: "Remove highlight", icon: <Eraser size={14} />, onSelect: () => update((list) => list.filter((highlight) => highlight.id !== hit.id)) },
+        {
+          kind: "colors",
+          colors: NOTE_COLORS.map((name) => INK[name]),
+          onSelect: (ink) => {
+            const name = NOTE_COLORS.find((other) => INK[other] === ink);
+            if (name !== undefined) update((list) => list.map((highlight) => (highlight.id === hit.id ? { ...highlight, color: name } : highlight)));
+          },
+        },
+      ],
+    });
+    return true;
+  };
+  const highlightMenuRef = useRef(highlightMenu);
+  highlightMenuRef.current = highlightMenu;
+  const onHighlightMenu = (event: React.MouseEvent) => {
+    if (event.ctrlKey || !highlightMenu(event.clientX, event.clientY)) return;
+    event.preventDefault();
+    event.stopPropagation();
   };
 
 
   return (
-    <div className="reader-frame">
+    <div className="reader-frame" onContextMenuCapture={onHighlightMenu}>
+    {menu !== null && <ContextMenu request={menu} onClose={() => setMenu(null)} />}
     <div ref={scroller} className={`reader-scroller mode-${mode}${className === undefined ? "" : ` ${className}`}`} onScroll={onScroll}>
       <div ref={sizer} className={`reader-sizer${settings.readerInvert ? " inverted-page" : ""}`} style={{ width: fullWidth * zoom, height: pageHeight * zoom }}>
         <div className="reader-page" style={{ left: margin * zoom, width: pageWidth * zoom, height: page * zoom }}>
@@ -568,7 +624,14 @@ export function ReaderSheet({ homeId, fitKey = 0, anchorBox, pageWidth, pageHeig
               onMove={(x, y) => runVault(moveInside(session.context, entry, [x, y]))}
               onRemove={() => runVault(deleteThread(session.context, entry.item.id))}
               onUnpoint={entry.quote === null ? undefined : () => runVault(pointInside(session.context, entry, null))}
-              onDone={() => runVault(completeItems(session.context, [entry.item.id]))}
+              onPoint={
+                selection === undefined
+                  ? undefined
+                  : () => {
+                      const anchor = selection();
+                      if (anchor !== null && anchor.text.trim() !== "") runVault(pointInside(session.context, entry, anchor.text, anchor.at));
+                    }
+              }
               onOpenUrl={(url) => actions.jumpTo(url, entry.item.id)}
               onTyping={onTyping}
             />

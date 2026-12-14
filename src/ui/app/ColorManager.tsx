@@ -1,11 +1,12 @@
 // Color manager (tool bar): the background of the board (this board or all boards) and the color of selected cards.
 // Board background images come from the canvas menu or the "Image…" button. They are copied into images/ of the vault.
 
-import { ImagePlus, Palette, X } from "lucide-react";
+import { Film, ImagePlus, Palette, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { setBoardBackground, setCardColor } from "../../core/actions";
+import { setBackgroundVideo, setBoardBackground, setBoardStyle, setCardColor } from "../../core/actions";
 import type { Command } from "../../core/commands";
-import type { Id } from "../../core/types";
+import { BOARD_FRAMES, BOARD_SURFACES, type BoardStyle, type Id } from "../../core/types";
+import { BOARD_PRESETS, FRAME_LABELS, presetOf, SURFACE_COLORS, SURFACE_LABELS, surfaceStyle } from "../board/boardStyles";
 import type { Session } from "../../io/session";
 import { useRunCommand, useSession, useSessionState } from "./sessionContext";
 import { useDismiss } from "./useDismiss";
@@ -20,6 +21,29 @@ export type BackgroundScope = "board" | "all";
 export async function applyBackground(session: Session, runCommand: (command: Command) => boolean, scope: BackgroundScope, boardId: Id, value: string | null): Promise<void> {
   if (scope === "board") runCommand(setBoardBackground(session.context, boardId, value));
   else await session.updateSettings({ defaultBackground: value });
+}
+
+/** Sets a drawn board for one board (a command) or as the default of all boards (a vault setting). */
+export async function applyBoardStyle(session: Session, runCommand: (command: Command) => boolean, scope: BackgroundScope, boardId: Id, style: BoardStyle | null): Promise<void> {
+  if (scope === "board") runCommand(setBoardStyle(session.context, boardId, style));
+  else await session.updateSettings({ defaultBoardStyle: style });
+}
+
+/** Sets a background video for one board (a command) or as the default of all boards (a vault setting). */
+export async function applyBackgroundVideo(session: Session, runCommand: (command: Command) => boolean, scope: BackgroundScope, boardId: Id, video: string | null): Promise<void> {
+  if (scope === "board") runCommand(setBackgroundVideo(session.context, boardId, video));
+  else await session.updateSettings({ defaultBackgroundVideo: video });
+}
+
+/** Asks for a video, copies it into the vault, and uses it as a background. Returns an error text, or null. */
+export async function chooseBackgroundVideo(session: Session, runCommand: (command: Command) => boolean, scope: BackgroundScope, boardId: Id): Promise<string | null> {
+  try {
+    const path = await session.importVideo();
+    if (path !== null) await applyBackgroundVideo(session, runCommand, scope, boardId, path);
+    return null;
+  } catch (error) {
+    return String(error);
+  }
 }
 
 /** Asks for an image, copies it into the vault, and uses it as a background. */
@@ -43,6 +67,10 @@ export function ColorManager({ boardId, placeIds }: { boardId: Id; placeIds: rea
   const frame = useRef<HTMLSpanElement>(null);
   const own = session.store.get("items", boardId)?.background ?? null;
   const current = scope === "board" ? own : settings.defaultBackground;
+  const ownItem = session.store.get("items", boardId);
+  const style = (scope === "board" ? ownItem?.boardStyle : settings.defaultBoardStyle) ?? null;
+  const video = (scope === "board" ? ownItem?.backgroundVideo : settings.defaultBackgroundVideo) ?? null;
+  const setStyle = (value: BoardStyle | null) => void applyBoardStyle(session, runCommand, scope, boardId, value);
 
   useDismiss(open, frame, () => setOpen(false));
 
@@ -77,10 +105,53 @@ export function ColorManager({ boardId, placeIds }: { boardId: Id; placeIds: rea
             >
               <ImagePlus size={14} />
             </button>
-            <button className="icon-button small" data-tip={scope === "board" ? "No own background (use the default)" : "No default background"} onClick={() => setBackground(null)}>
+            <button className={`icon-button small${video !== null ? " active" : ""}`} data-tip="Video…" onClick={async () => setError(await chooseBackgroundVideo(session, runCommand, scope, boardId))}>
+              <Film size={14} />
+            </button>
+            <button
+              className="icon-button small"
+              data-tip={scope === "board" ? "No own background (use the default)" : "No default background"}
+              onClick={() => {
+                setBackground(null);
+                void applyBackgroundVideo(session, runCommand, scope, boardId, null);
+              }}
+            >
               <X size={14} />
             </button>
           </div>
+          <div className="color-section-head">
+            <span>Board style</span>
+          </div>
+          <div className="swatches">
+            {BOARD_PRESETS.map((preset) => (
+              <button key={preset.id} className={`swatch board-preset frame-${preset.style.frame}${presetOf(style) === preset.id ? " active" : ""}`} style={surfaceStyle(preset.style)} data-tip={preset.label} onClick={() => setStyle(preset.style)} />
+            ))}
+            <button className="icon-button small" data-tip="No board style" disabled={style === null} onClick={() => setStyle(null)}>
+              <X size={14} />
+            </button>
+          </div>
+          {style !== null && (
+            <div className="board-style-fields">
+              <span className="plugin-modes" role="group" aria-label="Surface">
+                {BOARD_SURFACES.map((surface) => (
+                  <button key={surface} className={style.surface === surface ? "active" : undefined} onClick={() => setStyle({ ...style, surface })}>{SURFACE_LABELS[surface]}</button>
+                ))}
+              </span>
+              <span className="plugin-modes" role="group" aria-label="Frame">
+                {BOARD_FRAMES.map((frame) => (
+                  <button key={frame} className={style.frame === frame ? "active" : undefined} onClick={() => setStyle({ ...style, frame })}>{FRAME_LABELS[frame]}</button>
+                ))}
+              </span>
+              <span className="board-style-color">
+                <label className="swatch custom" data-tip="Surface color">
+                  <input type="color" value={style.color ?? SURFACE_COLORS[style.surface]} onChange={(event) => setStyle({ ...style, color: event.target.value })} />
+                </label>
+                <button className="icon-button small" data-tip="The color of the surface" disabled={style.color === undefined} onClick={() => setStyle({ surface: style.surface, frame: style.frame })}>
+                  <X size={14} />
+                </button>
+              </span>
+            </div>
+          )}
           {scope === "all" && <div className="setting-help">Boards with their own background keep it.</div>}
           <div className="color-section-head">
             <span>Card color</span>

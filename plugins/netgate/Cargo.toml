@@ -1,0 +1,20 @@
+# The network gate (docs/PLUGIN-PROTOCOL-2.md section 7.3): the one program that goes online for protocol 2 plugins.
+# The core app has no network code (SPEC P6): the app checks each request, and this program only sends it.
+[package]
+name = "inspoboard-netgate"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+license = "MIT"
+
+[workspace]
+
+[dependencies]
+inspoboard-plugin = { path = "../sdk" }
+# HTTPS with the root certificates built in (no keychain or file reads: the gate runs in a sandbox).
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[profile.release]
+lto = "thin"
+strip = true

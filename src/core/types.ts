@@ -45,6 +45,10 @@ export type ItemRecord = {
    * at `backgroundWidth` and `backgroundCenter`, or (missing) large enough to hold all cards. Missing: it fills the view.
    */
   backgroundOnBoard?: true;
+  /** A drawn board that lies on the board (it moves and zooms with the cards, and holds them all): SPEC 7.1. */
+  boardStyle?: BoardStyle;
+  /** A video that fills the view behind the board (a moving wallpaper): "images/<name>.mp4" (or .mov, .m4v, .webm). */
+  backgroundVideo?: string;
   /** A link object (view "weblink"): the web address it opens. The name is the text that shows. */
   url?: string;
   /** A comment (view "comment"): the signature of the person who wrote it (Settings → Your name). */
@@ -67,6 +71,13 @@ export type ItemRecord = {
   trashed?: string;
   /** Trash: the board and the card that the item was on, to put it back there ("Restore"). */
   trashedFrom?: TrashedFrom;
+  /**
+   * A completed action item (SPEC 5.5): the time (ISO 8601) of "Done". The item is on no board then; it shows in
+   * "Completed action items" on the home board, which can put it back or delete it.
+   */
+  completed?: string;
+  /** A completed action item that was inside a page: its place there (the inside link without its ID), to put it back. */
+  completedInside?: CompletedInside;
   /** A multimedia item (SPEC 7.14): a picture, a song, or a video. Its card shows the cover, the name, and the artist. */
   media?: MediaInfo;
   /**
@@ -102,6 +113,9 @@ export const MEDIA_KINDS: readonly MediaKind[] = ["image", "audio", "video"];
  * - `duration`: the length in seconds (songs and videos).
  */
 export type MediaInfo = { kind: MediaKind; url?: string; file?: string; artist?: string; cover?: string; duration?: number };
+
+/** The place of a completed action item inside a page: its inside link (SPEC 1.1) without the ID, the kind, and `to`. */
+export type CompletedInside = Omit<InsideLink, "id" | "kind" | "to">;
 
 /** The last card of an item in the trash: its board, position, size, and card kind. */
 export type TrashedFrom = { board: Id; x: number; y: number; w: number; h: number; view: ViewStyle };
@@ -140,6 +154,15 @@ export const OBJECT_VIEWS: readonly ViewStyle[] = ["comment", "weblink", "todo",
  * "es" « » (Spanish, French), "none".
  */
 export type QuoteMarks = "en" | "cjk" | "zh" | "es" | "none";
+/** The surface of a drawn board: cork, a blackboard, a whiteboard, or felt. */
+export type BoardSurface = "cork" | "chalk" | "white" | "felt";
+/** The frame of a drawn board. */
+export type BoardFrame = "wood" | "black" | "metal" | "none";
+/** A drawn board: a surface with a frame. `color` (optional) changes the color of the surface; its texture stays. */
+export type BoardStyle = { surface: BoardSurface; frame: BoardFrame; color?: string };
+export const BOARD_SURFACES: readonly BoardSurface[] = ["cork", "chalk", "white", "felt"];
+export const BOARD_FRAMES: readonly BoardFrame[] = ["wood", "black", "metal", "none"];
+
 export const QUOTE_MARKS: readonly QuoteMarks[] = ["en", "cjk", "zh", "es", "none"];
 
 export type Point3 = [number, number, number];
@@ -196,6 +219,8 @@ export type PlaceLink = {
   shapePath?: string;
   /** A group card: true if it is filled with its color. Missing: only its outline shows. */
   filled?: true;
+  /** True: the card shows as a bubble (a round shape that floats a little; SPEC 7.2). Missing: a card. */
+  bubble?: true;
 };
 
 /** The shape at one end of a link line. */

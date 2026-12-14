@@ -7,7 +7,8 @@ import { linksOf, type LinkEnd } from "../app/textLinks";
 import { useWorkspaceActions } from "../app/workspaceActions";
 import { useCallback, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { PAGE_WIDTH_RANGE } from "../../io/settings";
-import { renameItem, setItemSubtitle } from "../../core/actions";
+import { isActionItem, renameItem, setItemSubtitle } from "../../core/actions";
+import { DoneToggle } from "../app/smallFace";
 import { neighbors } from "../../core/outline";
 import type { Id } from "../../core/types";
 import { CommitField } from "../app/fields";
@@ -175,12 +176,14 @@ export function TextPage({ itemId, parentId, onOpenSibling }: Props) {
         </div>
         {overlay !== undefined && <TransformedChip itemId={itemId} overlay={overlay} />}
         {hiddenOverlay !== undefined && <HiddenTransformChip itemId={itemId} overlay={hiddenOverlay} />}
+        {/* An action item as a page: "Done" makes it gray, "Not done" brings it back. */}
+        {!readOnly && isActionItem(session, itemId) && <DoneToggle itemId={itemId} size={16} className="icon-button" />}
         {/* The tools of the page are in the main tool bar: the title has the width of the head. */}
         {toolSlot === null ? tools : createPortal(tools, toolSlot)}
       </div>
       <DuplicateWarning itemId={itemId} />
       <FrozenBar itemId={itemId} />
-      {settings.showItemDates && (
+      {(settings.showItemDates || isActionItem(session, itemId)) && (
         <div className="text-page-info">
           <ItemInfo itemId={itemId} />
         </div>

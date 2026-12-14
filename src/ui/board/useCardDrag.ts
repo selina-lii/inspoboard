@@ -7,11 +7,11 @@ import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } fr
 import type { Session } from "../../io/session";
 import { moveIntoBoard, setStubPlace, moveIntoNote, setPlacementRects, type Rect } from "../../core/actions";
 import type { Command } from "../../core/commands";
-import { createOutline, moveOutline, moveRowTo, removeFromOutline } from "../../core/outline";
+import { joinOutlineAt, moveOutline, moveRowTo, readingOrder, removeFromOutline, rowSpotAt } from "../../core/outline";
 import { SMALL_KINDS, type Id, type PlaceLink } from "../../core/types";
 import { calendarPointAt, addDays, snapToTime, reorderInDay, snapToDay } from "../../core/groups";
 import type { Point } from "../tools/stroke";
-import { cardHeight, OUTLINE_BAR, OUTLINE_PADDING, type BoardModel, type BoardNode } from "./boardModel";
+import { OUTLINE_BAR, OUTLINE_PADDING } from "./boardModel";
 import type { FlowNode } from "./nodes";
 import { cleanNumber, roundBoard } from "../../core/stamps";
 import { membersOf } from "../../core/groupShapes";
@@ -29,7 +29,6 @@ type DragEnv = {
   readOnly: boolean;
   flow: ReactFlowInstance<FlowNode, Edge>;
   boardId: Id;
-  model: BoardModel;
   heightOf(place: PlaceLink): number;
   comparePlugin: boolean;
   setNodes: Dispatch<SetStateAction<FlowNode[]>>;
@@ -38,7 +37,7 @@ type DragEnv = {
 };
 
 /** The drag handlers of the board, and the board as a drop place for small items and bench ghosts. */
-export function useCardDrag({ session, runCommand, readOnly, flow, boardId, model, heightOf, comparePlugin, setNodes, setDropTargetId, setLayoutRefresh }: DragEnv) {
+export function useCardDrag({ session, runCommand, readOnly, flow, boardId, heightOf, comparePlugin, setNodes, setDropTargetId, setLayoutRefresh }: DragEnv) {
   /**
    * What a drop at a screen point does with the dragged nodes:
    * - "board": a board card. The records move into that board.
@@ -279,7 +278,9 @@ export function useCardDrag({ session, runCommand, readOnly, flow, boardId, mode
             return;
           }
         } else if (frame !== undefined && isInside(frame.position, frame, point)) {
-          if (members.length === 1 && grabbed.data.node.placeId !== null) runCommand(reorderCommand(grabbed, point));
+          const { placeId, outlineId } = grabbed.data.node;
+          const spot = members.length === 1 && placeId !== null && outlineId !== null ? rowSpotAt(session.store, session.graph, outlineId, point, heightOf, placeId) : null;
+          if (spot !== null) runCommand(moveRowTo(session.context, placeId!, spot.placeId, spot.side));
           return;
         }
         const positions = new Map<Id, { x: number; y: number }>();
@@ -301,9 +302,16 @@ export function useCardDrag({ session, runCommand, readOnly, flow, boardId, mode
         runCommand(mergeCommands(...into));
         return;
       }
+      // An outline frame: the cards join it at the place of the drop among its rows (in reading order).
       if (target?.kind === "outline" && target.node.data.node.outlineId !== null) {
-        const member = session.graph.membersOf(target.node.data.node.outlineId)[0];
-        if (member !== undefined) runCommand(createOutline(session.context, boardId, [member.id, ...placeIds]).command);
+        const outlineId = target.node.data.node.outlineId;
+        const places = readingOrder(placeIds.flatMap((placeId) => {
+          const place = session.store.get("links", placeId);
+          return place?.kind === "place" && place.from === boardId ? [place] : [];
+        }));
+        const spot = rowSpotAt(session.store, session.graph, outlineId, flow.screenToFlowPosition({ x: clientX, y: clientY }), heightOf);
+        setLayoutRefresh((count) => count + 1);
+        runCommand({ label: "Add to outline", ops: joinOutlineAt(session.context, outlineId, places, spot) });
         return;
       }
       // One move for the whole group: the move of the grabbed node, rounded one time.
@@ -332,32 +340,6 @@ export function useCardDrag({ session, runCommand, readOnly, flow, boardId, mode
     },
     [runCommand, session, dropTargetAt, boardId, flow, heightOf, comparePlugin],
   );
-
-  /** A row dropped at a board point: before or after the nearest other row of its outline. */
-  const reorderCommand = (grabbed: FlowNode, point: Point): Command => {
-    const placeId = grabbed.data.node.placeId!;
-    const outlineId = grabbed.data.node.outlineId!;
-    const horizontal = session.store.get("outlines", outlineId)?.direction === "horizontal";
-    let best: { node: BoardNode; distance: number } | null = null;
-    const heightOfNode = (node: BoardNode): number => {
-      const place = node.placeId === null ? undefined : session.store.get("links", node.placeId);
-      return place?.kind === "place" ? cardHeight(session.store, session.graph, place) : node.h;
-    };
-    for (const node of model.nodes) {
-      if (node.outlineId !== outlineId || node.frameId === null || node.placeId === placeId) continue;
-      const center = { x: node.x + node.w / 2, y: node.y + heightOfNode(node) / 2 };
-      const distance = Math.hypot(center.x - point.x, center.y - point.y);
-      if (best === null || distance < best.distance) best = { node, distance };
-    }
-    if (best === null || best.node.placeId === null) return { label: "Move row", ops: [] };
-    const target = best.node;
-    const place = session.store.get("links", target.placeId!);
-    const height = heightOfNode(target);
-    // Top rows of a horizontal outline are in a row: left or right. All other rows: above or below.
-    const topRow = place?.kind === "place" && place.parent === undefined;
-    const side = horizontal && topRow ? (point.x < target.x + target.w / 2 ? "before" : "after") : point.y < target.y + height / 2 ? "before" : "after";
-    return moveRowTo(session.context, placeId, target.placeId!, side);
-  };
 
   return { onNodeDragStart, onNodeDrag, onNodeDragStop };
 }

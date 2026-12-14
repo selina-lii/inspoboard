@@ -1,7 +1,7 @@
 // The top bar of the workspace: navigation, the folded buttons (More ⋯), undo and redo, save state, the path, and
 // settings. See docs/SPEC.md section 7 (top bar). Workspace.tsx shows it.
 
-import { ArrowLeft, ArrowRight, ArrowUp, Link2, Check, Ellipsis, Columns2, Dot, History, ListChecks, LoaderCircle, Lock, Redo2, Settings, Trash2, TriangleAlert, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUp, Link2, Check, Ellipsis, Columns2, Dot, MessageCircleQuestion, History, ListChecks, LoaderCircle, Lock, Redo2, Settings, Trash2, TriangleAlert, Undo2 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { renameItem } from "../../core/actions";
 import type { Id } from "../../core/types";
@@ -10,8 +10,10 @@ import { type SettingsSection } from "../dialogs/SettingsDialog";
 import { useWebPages } from "../web/WebPages";
 import { toggleBench } from "./LinkBench";
 import { toggleCompareBench } from "../plugins/compare/CompareBench";
+import { toggleAskBench, useAskPlugin } from "../plugins/ask/AskBench";
+import { toggleToolPanel, useTools } from "../plugins/tools/ToolPanels";
 import { usePlugins } from "../plugins/pluginsContext";
-import { Archive, RefreshCw, VenetianMask } from "lucide-react";
+import { Archive, RefreshCw, VenetianMask, Wrench } from "lucide-react";
 import { toggleBuzzies } from "../plugins/buzzies/buzzies";
 import { BackupButton, useBackup } from "./BackupButton";
 import { ContextMenu, type MenuRequest } from "./ContextMenu";
@@ -36,14 +38,19 @@ export function TopBar({ shown, pinned, zen, navigation, path, onNavigate, onSea
   const { buzzies, buzzStyle } = useSessionState().settings;
   // The compare bench: only with a compare plugin (lab).
   const comparePlugin = usePlugins().plugins.some((plugin) => plugin.details !== null && plugin.capabilities.includes("compare-text"));
-  const folded = FOLDED_BUTTONS.filter((button) => !pinned(button.id) && (button.id !== "buzzies" || buzzies) && (button.id !== "compareBench" || comparePlugin));
+  // Ask the vault: only with an ask plugin (lab).
+  const askPlugin = useAskPlugin() !== null;
+  // The tools of protocol 2 plugins: each one opens its panel.
+  const tools = useTools();
+  const folded = FOLDED_BUTTONS.filter((button) => !pinned(button.id) && (button.id !== "buzzies" || buzzies) && (button.id !== "compareBench" || comparePlugin) && (button.id !== "askBench" || askPlugin));
   const openMore = (element: HTMLElement) => {
     const box = element.getBoundingClientRect();
-    const run: Record<string, () => void> = { actionItems: onActionItems, bench: toggleBench, compareBench: toggleCompareBench, recent: onRecent, trash: onTrash, backup: () => setBackupsOpen(true), zenOn: onZen, buzzies: () => toggleBuzzies(buzzStyle) };
+    const run: Record<string, () => void> = { actionItems: onActionItems, bench: toggleBench, compareBench: toggleCompareBench, askBench: toggleAskBench, recent: onRecent, trash: onTrash, backup: () => setBackupsOpen(true), zenOn: onZen, buzzies: () => toggleBuzzies(buzzStyle) };
     const icons: Record<string, ReactNode> = {
       actionItems: <ListChecks size={14} />,
       bench: <Link2 size={14} />,
       compareBench: <Columns2 size={14} />,
+      askBench: <MessageCircleQuestion size={14} />,
       recent: <History size={14} />,
       trash: <Trash2 size={14} />,
       backup: <Archive size={14} />,
@@ -54,6 +61,7 @@ export function TopBar({ shown, pinned, zen, navigation, path, onNavigate, onSea
       actionItems: "Items by type…",
       bench: "Link bench: show or hide",
       compareBench: "Compare bench (lab): show or hide",
+      askBench: "Ask the vault (lab): show or hide",
       recent: "Recently added",
       trash: "Trash",
       backup: "Backups…",
@@ -65,6 +73,8 @@ export function TopBar({ shown, pinned, zen, navigation, path, onNavigate, onSea
       y: box.bottom + 4,
       entries: [
         ...folded.map((button) => ({ label: labels[button.id]!, icon: icons[button.id], onSelect: run[button.id]! })),
+        ...(tools.length > 0 ? [{ kind: "separator" as const }] : []),
+        ...tools.map(({ plugin, tool }) => ({ label: `${tool.title} (${plugin.details?.title ?? plugin.title})`, icon: <Wrench size={14} />, onSelect: () => toggleToolPanel(plugin.name, tool.id) })),
         // The open web page: save it again from the web.
         ...(web?.saveAgain != null ? [{ kind: "separator" as const }, { label: "Save the page again from the web", icon: <RefreshCw size={14} />, onSelect: web.saveAgain }] : []),
         { kind: "separator" as const },
@@ -111,6 +121,10 @@ export function TopBar({ shown, pinned, zen, navigation, path, onNavigate, onSea
       {comparePlugin && pinned("compareBench") && (
       <button className="icon-button" data-tip="Compare bench (lab): show or hide it" onClick={toggleCompareBench}>
         <Columns2 size={16} />
+      </button>)}
+      {askPlugin && pinned("askBench") && (
+      <button className="icon-button" data-tip="Ask the vault (lab): show or hide it" onClick={toggleAskBench}>
+        <MessageCircleQuestion size={16} />
       </button>)}
       {pinned("recent") && (
       <button className="icon-button" data-tip="Recently added: items made in the last 30 days" onClick={onRecent}>

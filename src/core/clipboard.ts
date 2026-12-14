@@ -1,7 +1,7 @@
 // Copy and paste of cards (⌘C / ⌘V, or Ctrl): a paste makes new items, copies of the copied ones.
 // See docs/SPEC.md section 7.1.
-// - For now only small items (note, text, comment, URL, action item, flashcard, quote) and pages can be copied.
-//   Boards, outlines, and calendars cannot (an item with a board, or a group frame).
+// - Small items (note, text, comment, URL, action item, flashcard, quote), pages, and boards (also group frames) can
+//   be copied. Outlines, calendars, and scribbles are copied only as a part of a copied board.
 // - The copy is taken at ⌘C: later changes to the items do not change it.
 // - A new item gets the name, the text, the date, the web address, and the signature of the copied item, and a card
 //   with its kind, size, color, and fold state. It is a free card: not in an outline or a calendar, not attached.
@@ -11,6 +11,12 @@
 // - A link object is a full copy (SPEC 1.1): its saved web page or PDF, its marks (the caller copies the files: see
 //   `webCopies`), and the small items inside it (new items, with the replies of comments).
 // - A page is a full copy too: the small items inside it are new items in the new page.
+// - A board is a deep copy (copyBoard): all that lives on it, at all depths, becomes new records with new IDs:
+//   items (with their texts and the small items inside them, and the replies of comments), cards, scribbles,
+//   outlines and calendars, and the relation links that touch them. A card that shows an item of a different board (a
+//   reference) stays a reference to that same item. In the texts, links to copied items and copied relation links go
+//   to the copies. Images, videos, and media files are shared (the app never deletes them); saved web pages and PDFs
+//   are copied (see `webCopies`).
 // - One paste is one command (one undo).
 
 import { makeOp, type Command, type Op } from "./commands";
@@ -19,10 +25,13 @@ import type { GraphIndex } from "./graph";
 import type { Store } from "./store";
 import { threadOf } from "./actions";
 import { insideEntries } from "./inside";
-import type { Id, InsideLink, ItemRecord, PlaceLink, ViewStyle } from "./types";
+import type { Id, InsideLink, ItemRecord, LinkRecord, OutlineRecord, PlaceLink, StampRecord, TextRecord, ViewStyle } from "./types";
 
 /** The kinds of card that can be copied. */
-export const COPYABLE_VIEWS: readonly ViewStyle[] = ["note", "page", "text", "comment", "weblink", "todo", "flashcard", "quote"];
+export const COPYABLE_VIEWS: readonly ViewStyle[] = ["note", "page", "text", "comment", "weblink", "todo", "flashcard", "quote", "group"];
+
+/** What lives on a copied board, at all depths (the records as they were at ⌘C). The board item itself is not in it. */
+export type CopiedBoard = { items: ItemRecord[]; texts: TextRecord[]; links: LinkRecord[]; stamps: StampRecord[]; outlines: OutlineRecord[] };
 
 /** A copied card: the item (its fields at ⌘C), its text, and its card. */
 export type CopiedCard = {
@@ -31,6 +40,8 @@ export type CopiedCard = {
   place: Pick<PlaceLink, "x" | "y" | "w" | "h" | "view" | "color" | "expanded" | "marks">;
   /** A link object or a page: the small items inside it (their fields at ⌘C, and their inside links). */
   inside?: CopiedInside[];
+  /** A board: all that lives on it. */
+  board?: CopiedBoard;
 };
 
 /** A small item inside a copied home. `replies`: the replies under a comment (each `on` an item of the thread). */
@@ -38,9 +49,106 @@ export type CopiedInside = { item: ItemRecord; body: string; link: Omit<InsideLi
 
 const RELATION_TEXT_LINK = /\[([^\]\n]*)\]\(link:[0-9a-z]{12}\)/g;
 
-/** True if the card of this placement can be copied (a small item or a page, not a board). */
+/** True if the card of this placement can be copied (an item card, not a scribble or a missing item). */
 export function canCopy(context: { store: Store; graph: GraphIndex }, place: PlaceLink): boolean {
-  return context.store.has("items", place.to) && COPYABLE_VIEWS.includes(place.view) && !context.graph.isBoardItem(place.to);
+  return context.store.has("items", place.to) && COPYABLE_VIEWS.includes(place.view);
+}
+
+/**
+ * All that lives on a board, at all depths: the items whose home card is on it or on a board in it, the small items
+ * inside them, and replies (items with `on` and no place); their texts; the cards and scribbles on these boards; the
+ * small items' inside links; the outlines of these boards; and the relation links with at least one end in them.
+ */
+export function copyBoard(context: { store: Store; graph: GraphIndex }, boardId: Id): CopiedBoard {
+  const { store, graph } = context;
+  const inside = new Set<Id>([boardId]);
+  const queue: Id[] = [boardId];
+  const add = (id: Id) => {
+    if (inside.has(id) || !store.has("items", id)) return;
+    inside.add(id);
+    queue.push(id);
+  };
+  const links = new Map<Id, LinkRecord>();
+  const stamps = new Map<Id, StampRecord>();
+  while (queue.length > 0) {
+    const id = queue.pop()!;
+    for (const place of graph.childrenOf(id)) {
+      links.set(place.id, place);
+      const stamp = store.get("stamps", place.to);
+      if (stamp !== undefined) stamps.set(stamp.id, stamp);
+      // Its home is here: it is copied. A reference stays a reference to the same item.
+      else if (graph.homeOf(place.to)?.id === place.id) add(place.to);
+    }
+    for (const link of graph.insideOf(id)) {
+      links.set(link.id, link);
+      add(link.to);
+    }
+    // Replies (and other attached items with no place of their own).
+    for (const attached of graph.attachedTo(id)) if (graph.homeOf(attached.id) === undefined && graph.insideHomeOf(attached.id) === undefined) add(attached.id);
+  }
+  for (const id of inside)
+    for (const link of [...graph.relationsFrom(id), ...graph.relationsTo(id)]) links.set(link.id, link);
+  const items = [...inside].filter((id) => id !== boardId).map((id) => ({ ...store.get("items", id)! }));
+  const texts = [...inside].flatMap((id) => {
+    const text = store.get("texts", id);
+    return text === undefined ? [] : [{ ...text }];
+  });
+  const outlines = [...inside].flatMap((id) => graph.outlinesOn(id).map((outline) => ({ ...outline })));
+  // A reference to a copied item (or to the board) goes to the copy: it is marked, so that the copy keeps its home.
+  const copiedLinks = [...links.values()].map((link) =>
+    link.kind === "place" && inside.has(link.to) && graph.homeOf(link.to)?.id !== link.id ? { ...link, ref: true } : { ...link },
+  );
+  return { items, texts, links: copiedLinks, stamps: [...stamps.values()].map((stamp) => ({ ...stamp })), outlines };
+}
+
+const TEXT_TARGET = /\[([^\]\n]*)\]\((item|link):([0-9a-z]{12})\)/g;
+
+/** A text of a copy: links to copied items and copied relation links go to the copies. Other text links become plain text. */
+function remapText(body: string, newIds: ReadonlyMap<Id, Id>): string {
+  return body.replace(TEXT_TARGET, (whole, label: string, kind: string, id: string) => {
+    const next = newIds.get(id);
+    if (next !== undefined) return `[${label}](${kind}:${next})`;
+    return kind === "link" ? label : whole;
+  });
+}
+
+/** The ops of a pasted board: new records for all of `board`, with new IDs. `boardId` → `newBoardId`. */
+function pasteBoardOps(context: ActionContext, board: CopiedBoard, boardId: Id, newBoardId: Id, now: string): { ops: Op[]; webCopies: { from: Id; to: Id }[]; newIds: Map<Id, Id> } {
+  const newIds = new Map<Id, Id>([[boardId, newBoardId]]);
+  for (const record of [...board.items, ...board.links, ...board.stamps, ...board.outlines]) newIds.set(record.id, context.newId());
+  const re = (id: Id) => newIds.get(id) ?? id;
+  const ops: Op[] = [];
+  const webCopies: { from: Id; to: Id }[] = [];
+  for (const source of board.items) {
+    const item = remapItem(source, re, now);
+    ops.push(makeOp("items", item.id, null, item));
+    if (source.url !== undefined) webCopies.push({ from: source.id, to: item.id });
+  }
+  for (const text of board.texts) ops.push(makeOp("texts", re(text.id), null, { id: re(text.id), body: remapText(text.body, newIds) }));
+  for (const stamp of board.stamps) ops.push(makeOp("stamps", re(stamp.id), null, { ...stamp, id: re(stamp.id) }));
+  for (const outline of board.outlines) ops.push(makeOp("outlines", re(outline.id), null, { ...outline, id: re(outline.id), board: re(outline.board) }));
+  for (const source of board.links) {
+    const link = { ...source, id: re(source.id), from: re(source.from), to: re(source.to) } as LinkRecord;
+    if (link.kind === "place") {
+      if (link.outline !== undefined) link.outline = re(link.outline);
+      if (link.parent !== undefined) link.parent = re(link.parent);
+      if (link.stubs !== undefined) link.stubs = Object.fromEntries(Object.entries(link.stubs).map(([id, spot]) => [re(id), spot]));
+    }
+    ops.push(makeOp("links", link.id, null, link));
+  }
+  return { ops, webCopies, newIds };
+}
+
+/** A copied item with new IDs (`re`): its own, and the IDs in its fields. Its times and trash marks go. */
+function remapItem(source: ItemRecord, re: (id: Id) => Id, now: string): ItemRecord {
+  const item: ItemRecord = { ...source, id: re(source.id), created: now };
+  for (const key of ["modified", "trashed", "trashedFrom", "lostAndFound"] as const) delete item[key];
+  if (item.on !== undefined) item.on = re(item.on);
+  if (item.sources !== undefined) item.sources = item.sources.map(re);
+  if (item.discarded !== undefined) item.discarded = item.discarded.map(re);
+  if (item.madeFrom !== undefined) item.madeFrom = item.madeFrom.map((made) => ({ ...made, from: re(made.from) }));
+  if (item.completedInside !== undefined) item.completedInside = { ...item.completedInside, from: re(item.completedInside.from) };
+  return item;
 }
 
 /** The copies of the cards that can be copied (in the given order). Other cards are left out. */
@@ -55,7 +163,8 @@ export function copyCards(context: { store: Store; graph: GraphIndex }, placeIds
     if (place.expanded !== undefined) card.expanded = place.expanded;
     if (place.marks !== undefined) card.marks = place.marks;
     const copied: CopiedCard = { item: { ...item }, body: context.store.get("texts", place.to)?.body ?? "", place: card };
-    if (item.url !== undefined || place.view === "page") {
+    if (context.graph.isBoardItem(item.id)) copied.board = copyBoard(context, item.id);
+    else if (item.url !== undefined || place.view === "page") {
       const inside = copyInside(context, item.id);
       if (inside.length > 0) copied.inside = inside;
     }
@@ -94,12 +203,23 @@ export function pasteCards(context: ActionContext, cards: readonly CopiedCard[],
   for (const card of cards) {
     const itemId = context.newId();
     const placeId = context.newId();
-    const item: ItemRecord = { id: itemId, name: card.item.name, created: now };
+    let item: ItemRecord = { id: itemId, name: card.item.name, created: now };
     if (card.item.codeName === true) item.codeName = true;
     if (card.item.date !== undefined) item.date = card.item.date;
     if (card.item.url !== undefined) item.url = card.item.url;
     if (card.item.author !== undefined) item.author = card.item.author;
-    const body = card.body.replace(RELATION_TEXT_LINK, (_whole, label: string) => label);
+    let body = card.body.replace(RELATION_TEXT_LINK, (_whole, label: string) => label);
+    if (card.board !== undefined) {
+      // A board: its own fields too (background, board style, list style, ...), and all that lives on it.
+      const pasted = pasteBoardOps(context, card.board, card.item.id, itemId, now);
+      const re = (id: Id) => pasted.newIds.get(id) ?? id;
+      item = remapItem(card.item, re, now);
+      // A free card: not attached, not done.
+      for (const key of ["on", "quote", "resolved", "completed", "completedInside"] as const) delete item[key];
+      body = remapText(card.body, pasted.newIds);
+      ops.push(...pasted.ops);
+      webCopies.push(...pasted.webCopies);
+    }
     const place: PlaceLink = {
       id: placeId,
       kind: "place",

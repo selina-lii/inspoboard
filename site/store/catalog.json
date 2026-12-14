@@ -1,0 +1,271 @@
+{
+  "version": 1,
+  "repo": "https://github.com/selina-lii/inspoboard",
+  "plugins": [
+    {
+      "id": "ask",
+      "title": "Ask the vault",
+      "version": "0.1.0",
+      "protocol": 1,
+      "summary": "Ask a question about your notes, saved pages, and PDFs. The answer comes from your own texts only, with links to the passages. Offline: download both packs before first use.",
+      "description": "Ask a question about your notes, saved pages, and PDFs. The answer comes from your own texts only, with links to the passages. Offline: download both packs before first use.",
+      "lab": true,
+      "role": null,
+      "data": "vault",
+      "network": {
+        "hosts": [
+          "huggingface.co"
+        ],
+        "why": "Downloads its two model packs once, when you click Download. Asking is offline."
+      },
+      "packsOnly": true,
+      "sandbox": false,
+      "capabilities": [
+        "ask-vault"
+      ],
+      "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/ask",
+      "download": "https://github.com/selina-lii/inspoboard/releases",
+      "platforms": [
+        "macos",
+        "windows",
+        "linux"
+      ]
+    },
+    {
+      "id": "chinese",
+      "title": "Simplified ↔ Traditional Chinese conversion",
+      "version": "0.1.0",
+      "protocol": 1,
+      "summary": "Simplified ↔ Traditional Chinese, character by character. Offline and fast. It changes the text in place (undo gives it back).",
+      "description": "Simplified ↔ Traditional Chinese, character by character. Offline and fast. It changes the text in place (undo gives it back).",
+      "lab": false,
+      "role": null,
+      "data": "document",
+      "network": null,
+      "packsOnly": false,
+      "sandbox": false,
+      "capabilities": [
+        "convert-text"
+      ],
+      "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/chinese",
+      "download": "https://github.com/selina-lii/inspoboard/releases",
+      "platforms": [
+        "macos",
+        "windows",
+        "linux"
+      ]
+    },
+    {
+      "id": "compare",
+      "title": "Compare",
+      "version": "0.2.0",
+      "protocol": 1,
+      "summary": "Shows the differences between two items side by side, word by word. Spaces and line breaks are not compared, so two PDFs with the same text and a different layout are the same. Lab: experimental.",
+      "description": "Shows the differences between two items side by side, word by word. Spaces and line breaks are not compared, so two PDFs with the same text and a different layout are the same. Lab: experimental.",
+      "lab": true,
+      "role": null,
+      "data": "document",
+      "network": null,
+      "packsOnly": false,
+      "sandbox": false,
+      "capabilities": [
+        "compare-text"
+      ],
+      "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/compare",
+      "download": "https://github.com/selina-lii/inspoboard/releases",
+      "platforms": [
+        "macos",
+        "windows",
+        "linux"
+      ]
+    },
+    {
+      "id": "math",
+      "title": "Math to words",
+      "version": "0.1.0",
+      "protocol": 1,
+      "summary": "Says formulas as short words (MathCAT, ClearSpeak), for read-aloud and the formula notes. Offline.",
+      "description": "Says formulas as short words (MathCAT, ClearSpeak), for read-aloud and the formula notes. Offline.",
+      "lab": false,
+      "role": null,
+      "data": "document",
+      "network": null,
+      "packsOnly": false,
+      "sandbox": false,
+      "capabilities": [
+        "math-text"
+      ],
+      "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/math",
+      "download": "https://github.com/selina-lii/inspoboard/releases",
+      "platforms": [
+        "macos",
+        "windows",
+        "linux"
+      ]
+    },
+    {
+      "id": "mathocr",
+      "title": "Math from images",
+      "version": "0.1.0",
+      "protocol": 1,
+      "summary": "Finds formulas in PDF pages and reads them as LaTeX, for read-aloud and the formula notes. Offline after the model download. Needs the plugin \"Math to words\" for the words.",
+      "description": "Finds formulas in PDF pages and reads them as LaTeX, for read-aloud and the formula notes. Offline after the model download. Needs the plugin \"Math to words\" for the words.",
+      "lab": false,
+      "role": null,
+      "data": "document",
+      "network": {
+        "hosts": [
+          "huggingface.co"
+        ],
+        "why": "Downloads its model pack once, when you click Download."
+      },
+      "packsOnly": true,
+      "sandbox": false,
+      "capabilities": [
+        "math-image"
+      ],
+      "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/mathocr",
+      "download": "https://github.com/selina-lii/inspoboard/releases",
+      "platforms": [
+        "macos",
+        "windows",
+        "linux"
+      ]
+    },
+    {
+      "id": "name-check",
+      "title": "Name check",
+      "version": "0.1.0",
+      "protocol": 2,
+      "summary": "What a word or name means, or sounds like, in the languages of the world: rude and unlucky meanings first.",
+      "description": "Type a word or a name in Latin letters. It looks it up in Wiktionary (all languages, the forms with accents and tones, Chinese pinyin and Japanese romaji readings, and words spelled almost the same) and in the slang list of Urban Dictionary. The results go by score: how close the match is, how many people speak the language, and if the meaning can offend. Only the word that you type goes online.",
+      "lab": true,
+      "role": null,
+      "data": "input-only",
+      "network": {
+        "hosts": [
+          "en.wiktionary.org",
+          "api.urbandictionary.com"
+        ],
+        "why": "Looks up the word that you type in Wiktionary and in Urban Dictionary. Nothing else leaves the computer."
+      },
+      "packsOnly": false,
+      "sandbox": true,
+      "capabilities": [],
+      "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/name-check",
+      "download": "https://github.com/selina-lii/inspoboard/releases",
+      "platforms": [
+        "macos"
+      ]
+    },
+    {
+      "id": "netgate",
+      "title": "Network gate",
+      "version": "0.1.0",
+      "protocol": 2,
+      "summary": "Sends the web requests of the plugins that go online, after the app checks them. It cannot read your files.",
+      "description": "Sends the web requests of the plugins that go online, after the app checks them. It cannot read your files.",
+      "lab": false,
+      "role": "netgate",
+      "data": "input-only",
+      "network": null,
+      "packsOnly": false,
+      "sandbox": true,
+      "capabilities": [],
+      "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/netgate",
+      "download": "https://github.com/selina-lii/inspoboard/releases",
+      "platforms": [
+        "macos"
+      ]
+    },
+    {
+      "id": "translate",
+      "title": "Translate",
+      "version": "0.1.0",
+      "protocol": 1,
+      "summary": "Offline translation. Chinese ↔ English uses Tencent Hy-MT 1.5. Other languages use Google TranslateGemma. Download a pack before first use.",
+      "description": "Offline translation. Chinese ↔ English uses Tencent Hy-MT 1.5. Other languages use Google TranslateGemma. Download a pack before first use.",
+      "lab": false,
+      "role": null,
+      "data": "document",
+      "network": {
+        "hosts": [
+          "huggingface.co"
+        ],
+        "why": "Downloads a language model pack once, when you click Download. Translation is offline."
+      },
+      "packsOnly": true,
+      "sandbox": false,
+      "capabilities": [
+        "transform-text"
+      ],
+      "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/translate",
+      "download": "https://github.com/selina-lii/inspoboard/releases",
+      "platforms": [
+        "macos",
+        "windows",
+        "linux"
+      ]
+    },
+    {
+      "id": "voice",
+      "title": "Read aloud",
+      "version": "0.1.0",
+      "protocol": 1,
+      "summary": "Reads text aloud in English. Offline voices need the voice pack.",
+      "description": "Reads text aloud in English. Offline voices need the voice pack.",
+      "lab": false,
+      "role": null,
+      "data": "document",
+      "network": {
+        "hosts": [
+          "github.com",
+          "speech.platform.bing.com"
+        ],
+        "why": "Downloads voice packs when you click Download; the online voices send the text that they read."
+      },
+      "packsOnly": false,
+      "sandbox": false,
+      "capabilities": [
+        "speak-text"
+      ],
+      "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/voice",
+      "download": "https://github.com/selina-lii/inspoboard/releases",
+      "platforms": [
+        "macos",
+        "windows",
+        "linux"
+      ]
+    },
+    {
+      "id": "web",
+      "title": "Web pages",
+      "version": "0.1.0",
+      "protocol": 1,
+      "summary": "Saves a web page as one file in the vault, to read it offline. Reads the title, the artist, and the cover of a media link (on a click).",
+      "description": "Saves a web page as one file in the vault, to read it offline. Reads the title, the artist, and the cover of a media link (on a click).",
+      "lab": false,
+      "role": null,
+      "data": "input-only",
+      "network": {
+        "hosts": [
+          "*"
+        ],
+        "why": "Fetches the web page at the address that you save."
+      },
+      "packsOnly": false,
+      "sandbox": false,
+      "capabilities": [
+        "save-page",
+        "media-info"
+      ],
+      "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/web",
+      "download": "https://github.com/selina-lii/inspoboard/releases",
+      "platforms": [
+        "macos",
+        "windows",
+        "linux"
+      ]
+    }
+  ]
+}

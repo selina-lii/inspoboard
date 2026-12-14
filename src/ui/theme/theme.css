@@ -1,6 +1,12 @@
 /* Dark theme tokens. All colors in the UI come from these variables. */
 :root {
   color-scheme: dark;
+  /* Bubbles (SPEC 7.2): their colors are mixed from the card color with this color; the text color on them. */
+  --bubble-mix: #222222;
+  --bubble-light: 45%;
+  --bubble-mid: 62%;
+  --bubble-ink: #f4f3ff;
+  --bubble-shine: rgba(255, 255, 255, 0.22);
   /* Apple dark mode system colors (macOS / iOS). */
   --bg: #1c1c1e; /* secondarySystemBackground */
   --bg-board: #1c1c1e;
@@ -32,6 +38,9 @@
   --page-text: #1c1c1e;
   --page-text-muted: #5d5075;
   --edge: #8e8e93; /* systemGray */
+  /* The halos of the links of a selected card: outgoing, incoming. */
+  --halo-out: #ffffff;
+  --halo-in: #ffb020;
   --edge-ref: #0a84ff; /* systemBlue */
   --radius: 6px;
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, sans-serif;
@@ -42,6 +51,11 @@
    Card kinds keep their own colors (notes, pages, comments, links, flashcards). */
 :root[data-theme="light"] {
   color-scheme: light;
+  --bubble-mix: #ffffff;
+  --bubble-light: 35%;
+  --bubble-mid: 60%;
+  --bubble-ink: #1d1b2e;
+  --bubble-shine: rgba(255, 255, 255, 0.45);
   --bg: #f2f2f7; /* systemGroupedBackground */
   --bg-board: #f2f2f7;
   --bg-panel: #ffffff;

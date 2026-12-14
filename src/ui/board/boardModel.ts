@@ -14,7 +14,14 @@ import { defaultQuoteMarks } from "../../core/actions";
 export type BoardNodeKind = "item" | "stamp" | "ghost" | "stub" | "outline" | "calendar" | "radial";
 
 /** `spanOffset`: days from the card day to the first day of this box. `more`: the other week rows of a card on more than one day. */
-type CalendarBox = { x: number; y: number; w: number; h: number; expanded: boolean; popped: boolean; calendarId: Id; frameId: string; timeLabel: string; spanOffset: number; more: CalendarBox[] };
+type CalendarBox = { x: number; y: number; w: number; h: number; expanded: boolean; popped: boolean; calendarId: Id; frameId: string; timeLabel: string; spanOffset: number; more: CalendarBox[]; scroll?: DayScroll };
+
+/** The cards that a day of the month view shows at one time. A day with more cards scrolls (`dayScroll`). */
+export const DAY_CARDS = 3;
+
+/** A day of the month view with more cards than it can show: its cards scroll. `first`: the first card that shows
+ *  (of the cards on only this day), `shown`: how many show, `total`: all of them. */
+export type DayScroll = { calendarId: Id; day: string; first: number; shown: number; total: number };
 
 /** "09:30–11:00" → "9:30–11:00". */
 function timeLabelOf(time: string | undefined): string {
@@ -27,9 +34,11 @@ function timeLabelOf(time: string | undefined): string {
  *   (the same name and text, clickable). Bars stack in lanes at the top of the week row.
  * - Cards on one day are under the lanes of their week, in the order of their time (cards with no time first).
  * - A card that is alone in its days (in that week row) can show its text (its own fold state).
+ * - A day with more than DAY_CARDS cards (bars included) scrolls: its cards on only that day show some at a time, from
+ *   `scrolls` ("<calendar ID>:<day>" → the first card; view state). The frame lists these days (`dayScrolls`).
  * Cards with no day in the shown month do not show (the days of the months before and after hold no cards).
  */
-function layoutCalendar(store: Store, graph: GraphIndex, calendar: { id: Id; x: number; y: number }, month: string, frameId: string, frame: BoardNode, boxes: Map<Id, CalendarBox>, hidden: Set<Id>, popped: ReadonlySet<Id>): void {
+function layoutCalendar(store: Store, graph: GraphIndex, calendar: { id: Id; x: number; y: number }, month: string, frameId: string, frame: BoardNode, boxes: Map<Id, CalendarBox>, hidden: Set<Id>, popped: ReadonlySet<Id>, scrolls: ReadonlyMap<string, number>): void {
   // The 42 days of the grid. Only days of the shown month hold cards: a card on a day of the month before or after
   // does not show there (a card on more than one day shows only its days in this month).
   const days = gridDays(month);
@@ -91,14 +100,30 @@ function layoutCalendar(store: Store, graph: GraphIndex, calendar: { id: Id; x: 
   for (const [slot, places] of singles) {
     const ordered = [...places].sort(dayOrder(store));
     const before = lanes.get(row(slot)) ?? 0;
+    // A full day: only some of its cards show, from its scroll place.
+    let first = 0;
+    let shown = ordered.length;
+    let scroll: DayScroll | undefined;
+    if (before + ordered.length > DAY_CARDS) {
+      const day = days[slot]!;
+      shown = Math.max(1, DAY_CARDS - before);
+      first = Math.min(Math.max(0, scrolls.get(`${calendar.id}:${day}`) ?? 0), ordered.length - shown);
+      scroll = { calendarId: calendar.id, day, first, shown, total: ordered.length };
+      frame.dayScrolls.push(scroll);
+    }
     ordered.forEach((place, index) => {
+      if (index < first || index >= first + shown) {
+        hidden.add(place.id);
+        return;
+      }
       const open = ordered.length === 1 && before === 0 && place.expanded === true;
       const pop = !open && popped.has(place.id);
-      const top = cellTop(row(slot)) + (before + index) * lineHeight;
+      const top = cellTop(row(slot)) + (before + index - first) * lineHeight;
       boxes.set(place.id, {
         x: cellLeft(slot % 7) + 5,
         y: top,
-        w: CALENDAR.cellW - 10,
+        // In a day that scrolls, the cards leave room for the scroll bar at the right.
+        w: CALENDAR.cellW - (scroll === undefined ? 10 : 22),
         h: open ? free : pop ? poppedHeight(row(slot), top) : COLLAPSED_HEIGHT - 6,
         expanded: open || pop,
         popped: pop,
@@ -107,6 +132,7 @@ function layoutCalendar(store: Store, graph: GraphIndex, calendar: { id: Id; x: 
         timeLabel: timeLabelOf(place.time),
         spanOffset: 0,
         more: [],
+        scroll,
       });
     });
   }
@@ -199,6 +225,8 @@ export const SUBTITLE_HEIGHT = 16;
 /** Space around the rows of an outline frame, and the height of its top bar. */
 export const OUTLINE_PADDING = 12;
 export const OUTLINE_BAR = 26;
+/** The row area of an outline with no cards. */
+const EMPTY_OUTLINE = { w: 240, h: 40 };
 
 /** A scribble that a note holds. Its position is relative to the note card. */
 /** `color`: the ink of the scribble (the place link color), or null for the theme ink. */
@@ -215,6 +243,8 @@ export type BoardNode = {
   view: ViewStyle;
   /** True if the card shows its text. */
   expanded: boolean;
+  /** An action item that is done: its card is gray. */
+  completed: boolean;
   x: number;
   y: number;
   w: number;
@@ -227,6 +257,7 @@ export type BoardNode = {
   preview: string;
   /** A quote card: its quotation marks (from its placement, else from its text). */
   marks: QuoteMarks;
+  /** A board: the number of items on it. An outline frame: the number of its rows. */
   childCount: number;
   /** True if the item is a board: it has item children, or the user made it a board. */
   isBoard: boolean;
@@ -262,6 +293,9 @@ export type BoardNode = {
   calendarDay: string;
   calendarLanes: number;
   dayCounts: Record<string, number>;
+  /** Calendar frame (month view): the days whose cards scroll. A card in such a day: its day (else null). */
+  dayScrolls: DayScroll[];
+  dayScroll: DayScroll | null;
   /** A card in a calendar: it has a fixed size in its day. */
   inCalendar: boolean;
   /** A calendar card in a full day that the user opened: it shows its text over its neighbors (view state). */
@@ -294,6 +328,8 @@ export type BoardNode = {
   shapePath: string;
   /** A group card: filled with its color (else only its outline). */
   filled: boolean;
+  /** The card shows as a bubble (PlaceLink.bubble). */
+  bubble: boolean;
   /** A page card: the number of open comments in the page. The card shows a dot if it is above 0. */
   openComments: number;
 };
@@ -306,6 +342,8 @@ export type BoardViewState = {
   today?: string;
   /** Calendar cards that the user opened in a full day: they show open over their neighbors. Not saved. */
   popped?: ReadonlySet<Id>;
+  /** The scroll place of the full days of the month view: "<calendar ID>:<day>" → the first card that shows. Not saved. */
+  dayScrolls?: ReadonlyMap<string, number>;
 };
 
 export type BoardEdgeKind = "relation" | "sequence" | "outline-child" | "attach" | "radial";
@@ -421,16 +459,16 @@ export function buildBoardModel(store: Store, graph: GraphIndex, boardId: Id, vi
       const popped = view.popped ?? new Set<Id>();
       if (calendarView === "week") frame.calendarLanes = layoutWeek(store, graph, outline, day, frameId, calendarBoxes, hiddenPlaces, popped);
       else if (calendarView === "year") frame.dayCounts = countDays(store, graph, outline.id, hiddenPlaces);
-      else layoutCalendar(store, graph, outline, month, frameId, frame, calendarBoxes, hiddenPlaces, popped);
+      else layoutCalendar(store, graph, outline, month, frameId, frame, calendarBoxes, hiddenPlaces, popped, view.dayScrolls ?? new Map());
       Object.assign(frame, calendarFrameSize(calendarView, frame.calendarLanes));
       continue;
     }
     const rows = outlineRows(store, graph, outline.id);
-    if (rows.length === 0) continue;
     const positions = outlineLayout(outline, rows, store, (place) => cardHeight(store, graph, place));
     const frameId = `outline:${outline.id}`;
-    let right = outline.x;
-    let bottom = outline.y;
+    // An empty outline: a frame of one row, to drop cards on or to click with a create tool.
+    let right = outline.x + (rows.length === 0 ? EMPTY_OUTLINE.w : 0);
+    let bottom = outline.y + (rows.length === 0 ? EMPTY_OUTLINE.h : 0);
     for (const row of rows) {
       const place = store.get("links", row.placeId);
       const position = positions.get(row.placeId);
@@ -451,6 +489,7 @@ export function buildBoardModel(store: Store, graph: GraphIndex, boardId: Id, vi
       outlineId: outline.id,
       list: outline.list ?? null,
       groupName: outline.name ?? "",
+      childCount: rows.length,
     });
     for (const [from, to] of sequencePairs(rows)) outlineLines.push({ kind: "sequence", from, to });
     for (const [from, to] of parentPairs(rows)) outlineLines.push({ kind: "outline-child", from, to });
@@ -471,7 +510,7 @@ export function buildBoardModel(store: Store, graph: GraphIndex, boardId: Id, vi
     }
     const inCalendar = calendarBoxes.get(place.id);
     if (inCalendar !== undefined) {
-      Object.assign(node, { x: inCalendar.x, y: inCalendar.y, w: inCalendar.w, h: inCalendar.h, expanded: inCalendar.expanded, calendarPopped: inCalendar.popped, outlineId: inCalendar.calendarId, frameId: inCalendar.frameId, inCalendar: true, timeLabel: inCalendar.timeLabel, spanOffset: inCalendar.spanOffset });
+      Object.assign(node, { x: inCalendar.x, y: inCalendar.y, w: inCalendar.w, h: inCalendar.h, expanded: inCalendar.expanded, calendarPopped: inCalendar.popped, dayScroll: inCalendar.scroll ?? null, outlineId: inCalendar.calendarId, frameId: inCalendar.frameId, inCalendar: true, timeLabel: inCalendar.timeLabel, spanOffset: inCalendar.spanOffset });
     }
     if (node.attachedTo !== null) attachedNodes.push(node);
     nodes.push(node);
@@ -642,6 +681,7 @@ function emptyNode(): BoardNode {
     placeId: null,
     view: "text",
     expanded: false,
+    completed: false,
     x: 0,
     y: 0,
     w: 0,
@@ -679,6 +719,8 @@ function emptyNode(): BoardNode {
     attachedTo: null,
     openComments: 0,
     calendarPopped: false,
+    dayScrolls: [],
+    dayScroll: null,
     quote: "",
     pinned: false,
     replies: [],
@@ -686,6 +728,7 @@ function emptyNode(): BoardNode {
     shape: "rect",
     shapePath: "",
     filled: false,
+    bubble: false,
   };
 }
 
@@ -733,6 +776,7 @@ function placedNode(store: Store, graph: GraphIndex, place: PlaceLink): BoardNod
   return {
     ...base,
     kind: "item",
+    completed: item.completed !== undefined,
     title: item.name,
     codeName: item.codeName === true,
     subtitle: isBoard ? "" : (item.subtitle ?? ""),
@@ -755,6 +799,7 @@ function placedNode(store: Store, graph: GraphIndex, place: PlaceLink): BoardNod
     shape: place.shape ?? "rect",
     shapePath: place.shapePath ?? "",
     filled: place.filled === true,
+    bubble: place.bubble === true,
   };
 }
 

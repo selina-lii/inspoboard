@@ -3,6 +3,7 @@
 import { createContext, useContext } from "react";
 import type { PassageEnd } from "../../core/linkEnds";
 import type { Id } from "../../core/types";
+import type { VaultLink } from "../../core/vaultLinks";
 import type { FieldsRequest } from "../dialogs/FieldsDialog";
 
 export type WorkspaceActions = {
@@ -12,6 +13,8 @@ export type WorkspaceActions = {
   openBoard(boardId: Id, focusId?: Id): void;
   /** Open the text of an item in a floating window. */
   openText(itemId: Id): void;
+  /** Open the list of completed action items (the tray on the home board). */
+  openCompleted(): void;
   /** Ask the user to select an item. Resolves with the item ID, or null if cancelled. */
   pickItem(options: { title: string; initialQuery?: string; allowCreate?: boolean }): Promise<Id | null>;
   /**
@@ -48,6 +51,12 @@ export type WorkspaceActions = {
   openAt(itemId: Id, target?: JumpRange): void;
   /** Shows where an item is: its home (parent) board, with its card centered and selected. */
   showLocation(itemId: Id): void;
+  /** Follows a link to a different vault ("vault:…", SPEC 2.3), or says why it does not work. */
+  openVaultLink(url: string): void;
+  /** The user picks the vault for a new vault link. Null: cancelled, or no vault in the folder. */
+  chooseVaultLink(): Promise<VaultLink | null>;
+  /** Copies a Markdown link to an item of this vault (the root board: the vault), for a text in a different vault. */
+  copyVaultLink(itemId: Id): void;
   /** Two items (or passages) side by side with their differences (the compare lab plugin, SPEC 7.15). */
   compare(left: PassageEnd, right: PassageEnd): void;
 };
@@ -70,6 +79,11 @@ export function useJump(itemId: Id): JumpRequest | null {
 const WorkspaceActionsContext = createContext<WorkspaceActions | null>(null);
 
 export const WorkspaceActionsProvider = WorkspaceActionsContext.Provider;
+
+/** The workspace actions, or null outside the workspace (for parts that also show in other places). */
+export function useMaybeWorkspaceActions(): WorkspaceActions | null {
+  return useContext(WorkspaceActionsContext);
+}
 
 export function useWorkspaceActions(): WorkspaceActions {
   const actions = useContext(WorkspaceActionsContext);

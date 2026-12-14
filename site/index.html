@@ -1,0 +1,395 @@
+<!doctype html>
+<!--
+  The download page of Inspoboard. One static file: no build step.
+  - The downloads come from the GitHub releases of REPO (below), read in the browser. The file names follow
+    scripts/release.mjs: Inspoboard-<version>-<os>-<arch>.<type>, inspoboard-<plugin>-<version>-<os>-<arch>.zip.
+  - The pictures are docs/images (the deploy workflow copies them to images/), and the app icon (icon.png).
+  - ?demo shows made-up releases (to look at the page with no release yet).
+  Deploy: .github/workflows/pages.yml (GitHub Pages). Own domain: site/README.md.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inspoboard</title>
+<meta name="description" content="A local note app that puts your notes in a 2D/3D universe, where any item can link to any other. Free, offline, plain text.">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #fbfaff;
+    --surface: #ffffff;
+    --surface-2: #f3f1fb;
+    --text: #1c1b22;
+    --muted: #625f73;
+    --faint: #9a97ab;
+    --border: #e6e3f1;
+    --accent: #6d63e8;
+    --accent-2: #8a92f2;
+    --accent-soft: #ecebfd;
+    --glow: rgba(109, 99, 232, 0.18);
+    --shadow: 0 1px 2px rgba(28, 27, 34, 0.05), 0 8px 28px rgba(28, 27, 34, 0.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121118;
+      --surface: #1a1922;
+      --surface-2: #22212c;
+      --text: #ecebf3;
+      --muted: #a8a5b8;
+      --faint: #6f6c80;
+      --border: #2d2b39;
+      --accent: #9d97ff;
+      --accent-2: #b7b2ff;
+      --accent-soft: #26244a;
+      --glow: rgba(157, 151, 255, 0.16);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121118; --surface: #1a1922; --surface-2: #22212c; --text: #ecebf3; --muted: #a8a5b8; --faint: #6f6c80;
+    --border: #2d2b39; --accent: #9d97ff; --accent-2: #b7b2ff; --accent-soft: #26244a; --glow: rgba(157, 151, 255, 0.16);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.6 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { width: min(1080px, 100% - 32px); margin: 0 auto; }
+
+  /* Top bar */
+  header { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(12px); background: color-mix(in srgb, var(--bg) 80%, transparent); border-bottom: 1px solid var(--border); }
+  header .wrap { display: flex; align-items: center; gap: 12px; height: 56px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--text); }
+  .brand img { width: 28px; height: 28px; border-radius: 7px; }
+  header nav { margin-left: auto; display: flex; gap: 20px; font-size: 14px; }
+  header nav a { color: var(--muted); }
+
+  /* Hero */
+  .hero { position: relative; padding: 72px 0 40px; text-align: center; overflow: hidden; }
+  .hero::before { content: ""; position: absolute; inset: -40% -10% auto; height: 120%; background: radial-gradient(closest-side, var(--glow), transparent); pointer-events: none; }
+  .hero > * { position: relative; }
+  .eyebrow { display: inline-block; padding: 4px 12px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-size: 13px; font-weight: 500; }
+  h1 { margin: 18px 0 12px; font: 400 clamp(44px, 8vw, 84px)/1.02 "Instrument Serif", Georgia, serif; letter-spacing: -0.01em; }
+  h1 em { color: var(--accent); }
+  .lede { max-width: 620px; margin: 0 auto; color: var(--muted); font-size: clamp(16px, 2.2vw, 19px); }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin: 30px 0 10px; }
+  .button { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 500 15px/1 Inter, system-ui, sans-serif; cursor: pointer; text-decoration: none !important; }
+  .button:hover { border-color: var(--accent-2); }
+  .button.primary { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 6px 20px var(--glow); }
+  .button.primary:hover { filter: brightness(1.06); }
+  .button[aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
+  .button svg { width: 18px; height: 18px; }
+  .hint { color: var(--faint); font-size: 13px; }
+  .shot { margin: 40px auto 0; border-radius: 18px; overflow: hidden; border: 1px solid var(--border); box-shadow: var(--shadow); background: #000; }
+  .shot img { display: block; width: 100%; height: auto; }
+  .hero .shot { aspect-ratio: 2.39 / 1; max-width: 960px; }
+
+  /* Sections */
+  section { padding: 56px 0; scroll-margin-top: 56px; }
+  h2 { margin: 0 0 8px; font: 400 clamp(30px, 4.5vw, 44px)/1.1 "Instrument Serif", Georgia, serif; }
+  .sub { margin: 0 0 28px; color: var(--muted); }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+  .card { padding: 20px; border-radius: 16px; background: var(--surface); border: 1px solid var(--border); }
+  .card h3 { margin: 0 0 6px; font-size: 16px; }
+  .card p { margin: 0; color: var(--muted); font-size: 14.5px; }
+  .card .icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 10px; background: var(--accent-soft); color: var(--accent); margin-bottom: 14px; font-size: 17px; }
+  .gallery { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+  .gallery figure { margin: 0; }
+  .gallery .shot { margin: 0; }
+  .gallery figcaption { margin-top: 10px; color: var(--muted); font-size: 14px; }
+
+  /* Downloads */
+  .panel { border-radius: 20px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); padding: 24px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  .tabs { display: inline-flex; padding: 4px; border-radius: 12px; background: var(--surface-2); }
+  .tabs[hidden] { display: none; }
+  .tabs button { border: 0; background: none; padding: 8px 16px; border-radius: 9px; font: 500 14px Inter, system-ui, sans-serif; color: var(--muted); cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1); }
+  select { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 14px Inter, system-ui, sans-serif; }
+  .label { font-size: 13px; color: var(--faint); margin-right: 6px; }
+  .files { display: grid; gap: 10px; }
+  .file { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--border); }
+  .file .what { flex: 1; min-width: 0; }
+  .file .name { font-weight: 600; }
+  .file .meta { color: var(--faint); font-size: 13px; overflow-wrap: anywhere; }
+  .plugins { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+  .plugin { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border-radius: 14px; border: 1px solid var(--border); cursor: pointer; }
+  .plugin:has(input:checked) { border-color: var(--accent-2); background: var(--accent-soft); }
+  .plugin input { margin-top: 4px; accent-color: var(--accent); }
+  .plugin .title { font-weight: 600; font-size: 15px; }
+  .plugin .title small { font-weight: 500; color: var(--accent); margin-left: 6px; }
+  .plugin p { margin: 2px 0 0; color: var(--muted); font-size: 13.5px; }
+  .plugin .meta { color: var(--faint); font-size: 12.5px; margin-top: 4px; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 28px 0 14px; }
+  .row h3 { margin: 0; font-size: 17px; }
+  .note { margin-top: 20px; padding: 14px 16px; border-radius: 12px; background: var(--surface-2); color: var(--muted); font-size: 14px; }
+  .note code, .empty code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--surface); padding: 1px 6px; border-radius: 6px; border: 1px solid var(--border); }
+  .empty { text-align: center; padding: 28px 12px; color: var(--muted); }
+  .empty pre { display: inline-block; text-align: left; margin: 14px 0 0; padding: 14px 18px; border-radius: 12px; background: var(--surface-2); font: 13px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); overflow-x: auto; max-width: 100%; }
+
+  footer { padding: 40px 0 56px; color: var(--faint); font-size: 14px; border-top: 1px solid var(--border); }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 24px; justify-content: space-between; }
+
+  @media (max-width: 640px) {
+    header nav a.optional { display: none; }
+    .hero { padding-top: 48px; }
+    .panel { padding: 16px; }
+    .file { flex-wrap: wrap; }
+    .file .button { width: 100%; justify-content: center; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="brand" href="#"><img src="icon.png" alt="">Inspoboard</a>
+    <nav>
+      <a class="optional" href="#features">Features</a>
+      <a class="optional" href="store.html">Plugins</a>
+      <a href="#download">Download</a>
+      <a href="https://github.com/selina-lii/inspoboard">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero wrap">
+    <span class="eyebrow">Free · Offline · Plain text</span>
+    <h1>Your notes, as a <em>universe</em></h1>
+    <p class="lede">A local note app that puts your notes in a 2D/3D universe. Boards inside boards, without end, and any item can link to any other.</p>
+    <div class="cta">
+      <a class="button primary" id="hero-download" href="#download" aria-disabled="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></svg>
+        <span id="hero-label">Download</span>
+      </a>
+      <a class="button" href="#download">Versions and plugins</a>
+    </div>
+    <div class="hint" id="hero-hint">For macOS (Apple silicon and Intel)</div>
+    <div class="shot"><img src="images/readme-tour.gif" alt="The 3D tour: boards are stars, their cards orbit them" width="960" height="402"></div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>Think in space, not in folders</h2>
+      <p class="sub">The ultimate ADHD note-taking app?</p>
+      <div class="grid">
+        <div class="card"><div class="icon">∞</div><h3>Boards in boards, without end</h3><p>Open any card as its own board, to any depth. The path at the top takes you back up.</p></div>
+        <div class="card"><div class="icon">↗</div><h3>Link anything to anything</h3><p>A link can start or end on a whole card, on selected text, or on a spot in a saved web page or PDF.</p></div>
+        <div class="card"><div class="icon">◇</div><h3>A free canvas</h3><p>No tree, no fixed flow. Put cards anywhere, and gather them in outlines, calendars, or groups.</p></div>
+        <div class="card"><div class="icon">⌂</div><h3>Local and plain text</h3><p>A vault is a folder of Markdown and JSON Lines files. No account, no cloud. Undo for every action, snapshots, and backups.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2>One app, many shapes</h2>
+      <p class="sub">A moodboard, a writing desk, a calendar, a branching story.</p>
+      <div class="gallery">
+        <figure><div class="shot"><img src="images/readme-board.png" alt="A board with cards, links, an outline, and a page open" loading="lazy"></div><figcaption>A board, with a page open: every page is also a Markdown editor.</figcaption></figure>
+        <figure><div class="shot"><img src="images/readme-dogs.jpg" alt="A moodboard of small white dogs on a cork board" loading="lazy"></div><figcaption>A moodboard: photos, notes, and quotes pinned on a cork board.</figcaption></figure>
+        <figure><div class="shot"><img src="images/readme-calendar.png" alt="A board with a calendar" loading="lazy"></div><figcaption>Calendars and outlines gather cards on a board.</figcaption></figure>
+        <figure><div class="shot"><img src="images/readme-buzzies.gif" alt="Buzzies mode hides the text" loading="lazy"></div><figcaption>Buzzies mode hides your text, for screenshots and demos.</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <h2>Download</h2>
+      <p class="sub">The app, and the plugins you want. Plugins are optional, and each one is separate.</p>
+      <div class="panel">
+        <div class="controls">
+          <!-- Only macOS builds for now. For more systems: add a tab (data-os) and remove "hidden". -->
+          <div class="tabs" role="tablist" id="os-tabs" hidden>
+            <button role="tab" data-os="macos" aria-selected="true">macOS</button>
+          </div>
+          <label><span class="label">Version</span><select id="version"></select></label>
+        </div>
+        <div id="downloads"><div class="empty">Loading the releases…</div></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Inspoboard · <a href="https://github.com/selina-lii/inspoboard/blob/main/LICENSE">GPL-3.0</a> · by <a href="https://github.com/selina-lii">@selina-li</a> with the help of @claude</span>
+    <span><a href="https://github.com/selina-lii/inspoboard">Source on GitHub</a></span>
+  </div>
+</footer>
+
+<script>
+  const REPO = "selina-lii/inspoboard";
+
+  /** What each plugin does (the README). A plugin that is not here shows its name. */
+  const PLUGINS = {
+    translate: { title: "Translate", text: "Translates text with a local model." },
+    voice: { title: "Read aloud", text: "Reads text aloud." },
+    web: { title: "Web pages", text: "Saves web pages, and gets the title and cover of media links." },
+    chinese: { title: "Chinese conversion", text: "Converts between Simplified and Traditional Chinese." },
+    math: { title: "Math to words", text: "Says formulas as spoken words." },
+    mathocr: { title: "Math from images", text: "Reads formulas from pictures and PDFs." },
+    ask: { title: "Ask the vault", text: "Answers questions from your notes with a local model.", lab: true },
+    compare: { title: "Compare", text: "Compares two texts side by side.", lab: true },
+  };
+  const OS_NAMES = { macos: "macOS", windows: "Windows", linux: "Linux" };
+  const ARCH_NAMES = { universal: "Apple silicon and Intel", arm64: "Apple silicon", x64: "64-bit" };
+  const APP_TYPES = {
+    ".dmg": { name: "Disk image (.dmg)", text: "Open it, then drag Inspoboard into Applications.", rank: 0 },
+    ".app.zip": { name: "App (.zip)", text: "Unzip it, then move Inspoboard into Applications.", rank: 1 },
+    "-setup.exe": { name: "Installer (.exe)", text: "Run it to install Inspoboard.", rank: 0 },
+    ".msi": { name: "Installer (.msi)", text: "For managed installs.", rank: 1 },
+    ".AppImage": { name: "AppImage", text: "Make it executable, then run it.", rank: 0 },
+    ".deb": { name: "Debian package (.deb)", text: "For Debian and Ubuntu.", rank: 1 },
+  };
+  const APP_NAME = /^Inspoboard-(.+)-(macos|windows|linux)-(universal|arm64|x64)(\.app\.zip|\.dmg|-setup\.exe|\.msi|\.AppImage|\.deb)$/;
+  const PLUGIN_NAME = /^inspoboard-([a-z]+)-(\d[\w.]*)-(macos|windows|linux)-(universal|arm64|x64)\.zip$/;
+
+  /** Releases from GitHub: [{ version, date, apps: [...], plugins: [...] }], the newest first. */
+  async function loadReleases() {
+    if (new URLSearchParams(location.search).has("demo")) return demoReleases();
+    const response = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=30`, { headers: { Accept: "application/vnd.github+json" } });
+    if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
+    return (await response.json())
+      .filter((release) => !release.draft)
+      .map((release) => parseRelease(release.tag_name.replace(/^v/, ""), release.published_at, release.prerelease, release.assets.map((asset) => ({ name: asset.name, size: asset.size, url: asset.browser_download_url }))))
+      .filter((release) => release.apps.length > 0 || release.plugins.length > 0);
+  }
+
+  function parseRelease(version, date, prerelease, assets) {
+    const apps = [];
+    const plugins = [];
+    for (const asset of assets) {
+      const app = APP_NAME.exec(asset.name);
+      if (app !== null) apps.push({ ...asset, os: app[2], arch: app[3], type: app[4] });
+      const plugin = PLUGIN_NAME.exec(asset.name);
+      if (plugin !== null) plugins.push({ ...asset, plugin: plugin[1], version: plugin[2], os: plugin[3], arch: plugin[4] });
+    }
+    return { version, date, prerelease, apps, plugins };
+  }
+
+  function demoReleases() {
+    const mb = (n) => Math.round(n * 1048576);
+    const assets = (version) => [
+      { name: `Inspoboard-${version}-macos-universal.dmg`, size: mb(22) },
+      { name: `Inspoboard-${version}-macos-universal.app.zip`, size: mb(21.7) },
+      ...Object.keys(PLUGINS).flatMap((plugin) =>
+        ["macos-universal"].map((platform) => ({ name: `inspoboard-${plugin}-0.1.0-${platform}.zip`, size: mb(plugin === "math" ? 140 : 3 + plugin.length) })),
+      ),
+    ].map((asset) => ({ ...asset, url: "#" }));
+    return [parseRelease("1.0.0", "2026-10-25T00:00:00Z", false, assets("1.0.0")), parseRelease("0.9.0", "2026-09-01T00:00:00Z", false, assets("0.9.0"))];
+  }
+
+  const size = (bytes) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(bytes >= 104857600 ? 0 : 1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+  const escape = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+  let releases = [];
+  let os = "macos";
+  const versionSelect = document.getElementById("version");
+  const tabs = document.getElementById("os-tabs");
+  const downloads = document.getElementById("downloads");
+
+  function render() {
+    for (const tab of tabs.querySelectorAll("button")) tab.setAttribute("aria-selected", String(tab.dataset.os === os));
+    const release = releases.find((entry) => entry.version === versionSelect.value);
+    if (release === undefined) return renderEmpty();
+    const apps = release.apps.filter((app) => app.os === os).sort((a, b) => APP_TYPES[a.type].rank - APP_TYPES[b.type].rank);
+    const plugins = release.plugins.filter((plugin) => plugin.os === os).sort((a, b) => Number(PLUGINS[a.plugin]?.lab === true) - Number(PLUGINS[b.plugin]?.lab === true) || a.plugin.localeCompare(b.plugin));
+    const appRows = apps.map((app) => `
+      <div class="file">
+        <div class="what"><div class="name">${escape(APP_TYPES[app.type].name)}</div><div class="meta">${escape(APP_TYPES[app.type].text)} ${escape(ARCH_NAMES[app.arch] ?? app.arch)} · ${size(app.size)}</div></div>
+        <a class="button${APP_TYPES[app.type].rank === 0 ? " primary" : ""}" href="${escape(app.url)}" download>Download</a>
+      </div>`).join("");
+    const pluginCards = plugins.map((plugin) => {
+      const info = PLUGINS[plugin.plugin] ?? { title: plugin.plugin, text: "" };
+      return `
+      <label class="plugin">
+        <input type="checkbox" value="${escape(plugin.url)}" data-size="${plugin.size}">
+        <span><span class="title">${escape(info.title)}${info.lab ? "<small>lab</small>" : ""}</span><p>${escape(info.text)}</p><div class="meta">${escape(plugin.plugin)} ${escape(plugin.version)} · ${size(plugin.size)} · <a href="${escape(plugin.url)}" download onclick="event.stopPropagation()">download</a></div></span>
+      </label>`;
+    }).join("");
+    downloads.innerHTML = `
+      <div class="files">${appRows || `<div class="empty">No ${escape(OS_NAMES[os])} build in version ${escape(release.version)}.</div>`}</div>
+      ${os === "macos" && apps.length > 0 ? `<div class="note">The app is not signed with an Apple certificate yet. The first time, right-click Inspoboard in Applications and choose <b>Open</b>.</div>` : ""}
+      ${os === "windows" && apps.length > 0 ? `<div class="note">The app is not signed yet. If Windows shows "Windows protected your PC", choose <b>More info</b> → <b>Run anyway</b>.</div>` : ""}
+      <div class="row">
+        <h3>Plugins <span class="hint">optional</span></h3>
+        ${plugins.length > 0 ? `<button class="button" id="get-plugins" aria-disabled="true">Download selected</button>` : ""}
+      </div>
+      <div class="plugins">${pluginCards || `<div class="empty">No plugins for ${escape(OS_NAMES[os])} in this version.</div>`}</div>
+      ${plugins.length > 0 ? `<div class="note">Each zip holds one plugin folder. Unzip it into your plugins folder (choose it in Inspoboard: Settings → Plugins), then click "Read the plugins folder again". Models and voices download later, only when you ask for them in Settings.</div>` : ""}`;
+    const getPlugins = document.getElementById("get-plugins");
+    const update = () => {
+      const chosen = [...downloads.querySelectorAll(".plugin input:checked")];
+      if (getPlugins === null) return;
+      getPlugins.setAttribute("aria-disabled", String(chosen.length === 0));
+      getPlugins.textContent = chosen.length === 0 ? "Download selected" : `Download ${chosen.length} (${size(chosen.reduce((sum, input) => sum + Number(input.dataset.size), 0))})`;
+    };
+    downloads.onchange = update;
+    // The browser asks one time to allow several downloads; a short pause between them helps.
+    getPlugins?.addEventListener("click", () => {
+      [...downloads.querySelectorAll(".plugin input:checked")].forEach((input, index) => {
+        setTimeout(() => {
+          const link = document.createElement("a");
+          link.href = input.value;
+          link.download = "";
+          document.body.append(link);
+          link.click();
+          link.remove();
+        }, index * 700);
+      });
+    });
+    // The big button: the first file for this computer.
+    const own = release.apps.filter((app) => app.os === "macos").sort((a, b) => APP_TYPES[a.type].rank - APP_TYPES[b.type].rank)[0];
+    const hero = document.getElementById("hero-download");
+    if (own !== undefined) {
+      hero.href = own.url;
+      document.getElementById("hero-label").textContent = `Download for ${OS_NAMES[own.os]}`;
+      document.getElementById("hero-hint").textContent = `Version ${release.version} · ${ARCH_NAMES[own.arch] ?? own.arch} · ${size(own.size)}`;
+    }
+  }
+
+  function renderEmpty(problem) {
+    downloads.innerHTML = `
+      <div class="empty">
+        ${problem ? `The releases could not load (${escape(problem)}).` : "There is no release to download yet."}
+        You can build the app from the source:<br>
+        <pre>git clone https://github.com/${REPO}.git
+cd inspoboard
+npm install
+npm run app</pre>
+      </div>`;
+  }
+
+  tabs.addEventListener("click", (event) => {
+    const tab = event.target.closest("button[data-os]");
+    if (tab === null) return;
+    os = tab.dataset.os;
+    render();
+  });
+  versionSelect.addEventListener("change", render);
+
+  loadReleases()
+    .then((loaded) => {
+      releases = loaded;
+      versionSelect.innerHTML = releases.map((release, index) => `<option value="${escape(release.version)}">${escape(release.version)}${index === 0 ? " (latest)" : ""}${release.prerelease ? " (preview)" : ""}</option>`).join("");
+      versionSelect.disabled = releases.length < 2;
+      if (!tabs.querySelector(`[data-os="${os}"]`)) os = "macos";
+      if (releases.length === 0) renderEmpty();
+      else render();
+    })
+    .catch((error) => renderEmpty(error.message));
+</script>
+</body>
+</html>

@@ -2,7 +2,8 @@
 // Without a plugin host (or with no plugins), the hooks give empty values and no controls show.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { PluginHost, PluginInfo } from "../../io/backend";
+import type { PluginHost, PluginInfo, PluginManagerHost } from "../../io/backend";
+import { PluginManager } from "./PluginManager";
 import { defaultOptions, isValidOption, readDetails, readProgress, transformTexts, type PluginDetails } from "../../io/plugins";
 import { replaceItemTexts } from "../../core/actions";
 import { protectText, restoreText, skipsAny } from "./translateSkip";
@@ -27,7 +28,14 @@ export type Plugin = PluginInfo & { details: PluginDetails | null; error: string
 
 export type PluginsValue = {
   available: boolean;
+  /** The plugins that are on: all controls of the app use only these. */
   plugins: Plugin[];
+  /** All plugins in the plugins folder, also the ones that are off (the Plugins window). */
+  installed: Plugin[];
+  /** Import, turn on and off, remove (null: no Plugins window, for example in tests). */
+  manager: PluginManagerHost | null;
+  /** Opens the Plugins window; with a kind, it starts an import at once. */
+  openManager(startImport?: "zip" | "folder"): void;
   folder: string | null;
   reload(): Promise<void>;
   chooseFolder(): Promise<void>;
@@ -54,8 +62,11 @@ export type PluginsValue = {
    * `onPart` gets each part as it comes. Progress and Cancel show as for items. Returns false if it stopped early.
    */
   transformList(plugin: string, texts: readonly string[], onPart: (start: number, results: string[], partial?: boolean) => void): Promise<boolean>;
-  /** A long call with progress in `job`. An error goes to `error` (and undefined returns), or with `throws` to the caller. */
-  callWithProgress(plugin: string, method: string, params: unknown, throws?: boolean): Promise<unknown>;
+  /**
+   * A long call with progress in `job`. An error goes to `error` (and undefined returns), or with `throws` to the caller.
+   * `onPartial`: the text so far of a progress note with a partial result (for example an answer while it is written).
+   */
+  callWithProgress(plugin: string, method: string, params: unknown, throws?: boolean, onPartial?: (text: string, index: number) => void): Promise<unknown>;
   setError(error: string | null): void;
   runAction(plugin: string, action: string): Promise<void>;
   cancel(): void;
@@ -87,7 +98,10 @@ export function useHiddenOverlay(id: Id): Overlay | undefined {
   return overlay !== undefined && !overlay.shown ? overlay : undefined;
 }
 
-export function PluginsProvider({ children }: { children: ReactNode }) {
+/** A request from the menu bar (Plugins › Manage Plugins…, Import Plugin…): a new nonce opens the window. */
+export type PluginRequest = { kind: "manage" | "import"; nonce: number };
+
+export function PluginsProvider({ children, request }: { children: ReactNode; request?: PluginRequest }) {
   const session = useSession();
   const hostValue = useContext(PluginHostContext);
   // Option values are vault settings: they stay after a restart.
@@ -125,22 +139,36 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
     };
   }, [rawHost]);
   const [plugins, setPlugins] = useState<Plugin[]>([]);
-  pluginsRef.current = plugins;
+  const enabledPlugins = useMemo(() => plugins.filter((plugin) => plugin.enabled !== false), [plugins]);
+  pluginsRef.current = enabledPlugins;
+  /** The Plugins window: open (with an import to start, or null), or closed (null). */
+  const [managerOpen, setManagerOpen] = useState<{ start: "zip" | "folder" | null } | null>(null);
+  const lastRequest = useRef(request?.nonce ?? 0);
+  useEffect(() => {
+    if (request === undefined || request.nonce === lastRequest.current) return;
+    lastRequest.current = request.nonce;
+    setManagerOpen({ start: request.kind === "import" ? "zip" : null });
+  }, [request]);
   const [folder, setFolder] = useState<string | null>(null);
   const [job, setJob] = useState<PluginJob | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [overlay, setOverlay] = useState<OverlayMap>(new Map());
   const cancelled = useRef(false);
+  /** True while a job runs. The state `job` changes only at the next render: calls one after the other check this. */
+  const running = useRef(false);
   /** The running transform call: the texts of the call get partial results from progress notes. */
   const currentCall = useRef<{ plugin: string; optionsKey: string; slots: { id: Id; field: "title" | "body" }[]; sources: string[] } | null>(null);
   /** The running list call (transformList): each finished text of the call shows at once. */
   const listCall = useRef<{ plugin: string; start: number; onPart(start: number, results: string[], partial?: boolean): void } | null>(null);
+  /** The running call of callWithProgress that takes partial results. */
+  const actionPartial = useRef<{ plugin: string; onPartial(text: string, index: number): void } | null>(null);
   /** Texts done before the current plugin call. Progress notes count inside the call. */
   const base = useRef(0);
 
   const loadDetails = useCallback(
     async (info: PluginInfo): Promise<Plugin> => {
-      if (host === null || info.problem !== null) return { ...info, details: null, error: info.problem };
+      // A plugin that is off does not start: no details (the window shows its ticket).
+      if (host === null || info.problem !== null || info.enabled === false) return { ...info, details: null, error: info.problem };
       try {
         return { ...info, details: readDetails(await host.call(info.name, "info", {}), info.title), error: null };
       } catch (problem) {
@@ -182,6 +210,7 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
       // A partial result has the markers of "Do not translate": give the parts back.
       if (progress.partial !== null) progress.partial.text = restoreText(progress.partial.text, protectedParts.current.get(plugin)?.[progress.partial.index] ?? []);
       if (progress.partial !== null && list !== null && list.plugin === plugin) list.onPart(list.start + progress.partial.index, [progress.partial.text], true);
+      if (progress.partial !== null && actionPartial.current !== null && actionPartial.current.plugin === plugin) actionPartial.current.onPartial(progress.partial.text, progress.partial.index);
       if (progress.partial !== null && call !== null && call.plugin === plugin) {
         const slot = call.slots[progress.partial.index];
         const text = progress.partial.text;
@@ -223,7 +252,7 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
 
   const transform = useCallback(
     async (plugin: string, ids: readonly Id[]) => {
-      if (host === null || job !== null) return;
+      if (host === null || running.current) return;
       cancelled.current = false;
       setError(null);
       base.current = 0;
@@ -245,6 +274,7 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
         if (fresh.length > 0) recordShown();
         return;
       }
+      running.current = true;
       setJob({ plugin, kind: "transform", done: 0, total: 0, label: "" });
       try {
         await runTransform(host, plugin, session.store, todo, options, {
@@ -262,6 +292,7 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
         if (!cancelled.current) setError(String(problem));
       } finally {
         currentCall.current = null;
+        running.current = false;
         setJob(null);
         // Also after Cancel or an error: the results that came show, and ⌘Z hides them.
         recordShown();
@@ -273,11 +304,12 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
   const runCommand = useRunCommand();
   const convert = useCallback(
     async (plugin: string, ids: readonly Id[]) => {
-      if (host === null || job !== null || session.getState().readOnly) return;
+      if (host === null || running.current || session.getState().readOnly) return;
       setError(null);
       const items = [...new Set(ids)].filter((id) => session.store.has("items", id));
       if (items.length === 0) return;
       const texts = items.flatMap((id) => [session.store.get("items", id)!.name, session.store.get("texts", id)?.body ?? ""]);
+      running.current = true;
       setJob({ plugin, kind: "transform", done: 0, total: items.length, label: "" });
       try {
         const results = await transformTexts(host, plugin, texts, optionsOf(plugin));
@@ -287,6 +319,7 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
       } catch (problem) {
         setError(String(problem));
       } finally {
+        running.current = false;
         setJob(null);
       }
     },
@@ -295,11 +328,12 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
 
   const transformList = useCallback(
     async (plugin: string, texts: readonly string[], onPart: (start: number, results: string[], partial?: boolean) => void) => {
-      if (host === null || job !== null) return false;
+      if (host === null || running.current) return false;
       cancelled.current = false;
       setError(null);
       const options = optionsOf(plugin);
       const PART = 12;
+      running.current = true;
       setJob({ plugin, kind: "transform", done: 0, total: texts.length, label: "" });
       try {
         for (let start = 0; start < texts.length; start += PART) {
@@ -317,6 +351,7 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
         return false;
       } finally {
         listCall.current = null;
+        running.current = false;
         setJob(null);
       }
     },
@@ -325,16 +360,18 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
 
   /** A long call with progress notes, for example an action or an export. Returns the result, or undefined. */
   const callWithProgress = useCallback(
-    async (plugin: string, method: string, params: unknown, throws = false): Promise<unknown> => {
+    async (plugin: string, method: string, params: unknown, throws = false, onPartial?: (text: string, index: number) => void): Promise<unknown> => {
       if (host === null) return undefined;
-      if (job !== null) {
+      if (running.current) {
         if (throws) throw new Error("A plugin task runs now. Wait for it, or cancel it.");
         return undefined;
       }
       cancelled.current = false;
       setError(null);
       base.current = 0;
+      running.current = true;
       setJob({ plugin, kind: "action", done: 0, total: 0, label: "" });
+      actionPartial.current = onPartial === undefined ? null : { plugin, onPartial };
       try {
         return await host.call(plugin, method, params);
       } catch (problem) {
@@ -342,6 +379,8 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
         if (!cancelled.current) setError(String(problem));
         return undefined;
       } finally {
+        actionPartial.current = null;
+        running.current = false;
         setJob(null);
       }
     },
@@ -365,7 +404,10 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
   const value = useMemo<PluginsValue>(
     () => ({
       available: host !== null,
-      plugins,
+      plugins: enabledPlugins,
+      installed: plugins,
+      manager: rawHost?.manage ?? null,
+      openManager: (startImport) => setManagerOpen({ start: startImport ?? null }),
       folder,
       reload,
       chooseFolder: async () => {
@@ -411,8 +453,13 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
         });
       },
     }),
-    [host, hostValue, session, options, plugins, folder, reload, optionsOf, resultKey, job, error, transform, convert, transformList, callWithProgress, runAction, cancel, overlay],
+    [host, rawHost, hostValue, session, options, plugins, enabledPlugins, folder, reload, optionsOf, resultKey, job, error, transform, convert, transformList, callWithProgress, runAction, cancel, overlay],
   );
 
-  return <PluginsContext.Provider value={value}>{children}</PluginsContext.Provider>;
+  return (
+    <PluginsContext.Provider value={value}>
+      {children}
+      {managerOpen !== null && value.manager !== null && <PluginManager startImport={managerOpen.start} onClose={() => setManagerOpen(null)} />}
+    </PluginsContext.Provider>
+  );
 }

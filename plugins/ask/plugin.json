@@ -3,6 +3,11 @@
   "title": "Ask the vault",
   "version": "0.1.0",
   "exec": "inspoboard-ask",
-  "capabilities": ["ask-vault"],
-  "lab": true
+  "capabilities": [
+    "ask-vault"
+  ],
+  "lab": true,
+  "description": "Ask a question about your notes, saved pages, and PDFs. The answer comes from your own texts only, with links to the passages. Offline: download both packs before first use.",
+  "author": "Inspoboard",
+  "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/ask"
 }

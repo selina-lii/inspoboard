@@ -210,7 +210,7 @@ export function createOutline(context: ActionContext, boardId: Id, placeIds: rea
 
 /**
  * Takes cards out of their outlines. One command. Each card stays where it shows now.
- * Child rows of a removed row move up to its parent. An outline with no cards left is deleted.
+ * Child rows of a removed row move up to its parent. An outline with no cards left stays (an empty frame).
  */
 export function removeFromOutline(
   context: ActionContext,
@@ -248,7 +248,6 @@ export function removeFromOutline(
       while (current !== null && removing.has(current)) current = parentOf.get(current) ?? null;
       return current;
     };
-    const kept = rows.filter((row) => !removing.has(row.placeId));
     // New order: the kept rows keep their order. Ranks are renumbered in each sibling group.
     const nextRank = new Map<Id | null, number>();
     for (const row of rows) {
@@ -271,9 +270,16 @@ export function removeFromOutline(
       else after.parent = parent;
       if (after.rank !== place.rank || after.parent !== place.parent) ops.push(makeOp("links", place.id, place, after));
     }
-    if (kept.length === 0) ops.push(makeOp("outlines", outlineId, outline, null));
   }
   return { label: "Take out of outline", ops };
+}
+
+/** Deletes an outline (Delete on its frame). Its cards stay on the board, where they show. One command. */
+export function deleteOutline(context: ActionContext, outlineId: Id, heightOf: HeightOf): Command {
+  const outline = context.store.get("outlines", outlineId);
+  if (outline === undefined) return { label: "Delete outline", ops: [] };
+  const members = context.graph.membersOf(outlineId).map((place) => place.id);
+  return { label: "Delete outline", ops: [...removeFromOutline(context, members, heightOf).ops, makeOp("outlines", outlineId, outline, null)] };
 }
 
 /** Moves an outline: all its cards move with it. */
@@ -350,6 +356,76 @@ export function moveRowTo(context: ActionContext, placeId: Id, targetPlaceId: Id
   return { label: "Move row", ops };
 }
 
+/** A place among the rows of an outline: before or after a row. */
+export type RowSpot = { placeId: Id; side: "before" | "after" };
+
+/**
+ * The place among the rows at a board point (a drop or a click in the frame). `skip`: a moved row; it and its
+ * child rows are not places. Null: the outline has no other rows.
+ * - Vertical: before the first row whose middle is under the point, else after the last row.
+ * - Horizontal: the column nearest to the point. In the band of the top rows: left or right of the top row.
+ *   Under it: as in a vertical outline, among the rows of that column.
+ */
+export function rowSpotAt(store: Store, graph: GraphIndex, outlineId: Id, point: { x: number; y: number }, heightOf: HeightOf, skip?: Id): RowSpot | null {
+  const outline = store.get("outlines", outlineId);
+  if (outline === undefined || outline.type !== undefined) return null;
+  const all = outlineRows(store, graph, outlineId);
+  const positions = outlineLayout(outline, all, store, heightOf);
+  const skipped = new Set(skip === undefined ? [] : [skip]);
+  for (const row of all) if (row.parentPlaceId !== null && skipped.has(row.parentPlaceId)) skipped.add(row.placeId);
+  const rows = all.flatMap((row) => {
+    const place = store.get("links", row.placeId);
+    const position = positions.get(row.placeId);
+    return place?.kind === "place" && position !== undefined && !skipped.has(row.placeId) ? [{ row, ...position, w: place.w, h: heightOf(place) }] : [];
+  });
+  type Box = (typeof rows)[number];
+  const among = (boxes: readonly Box[]): RowSpot | null => {
+    const next = boxes.find((box) => point.y < box.y + box.h / 2);
+    if (next !== undefined) return { placeId: next.row.placeId, side: "before" };
+    const last = boxes[boxes.length - 1];
+    return last === undefined ? null : { placeId: last.row.placeId, side: "after" };
+  };
+  if (outline.direction !== "horizontal") return among(rows);
+  const columns: Box[][] = [];
+  for (const box of rows) {
+    if (box.row.depth === 0 || columns.length === 0) columns.push([box]);
+    else columns[columns.length - 1]!.push(box);
+  }
+  const distance = (column: Box[]) => {
+    const left = column[0]!.x;
+    const right = Math.max(...column.map((box) => box.x + box.w));
+    return point.x < left ? left - point.x : point.x > right ? point.x - right : 0;
+  };
+  const column = columns.reduce<Box[] | null>((best, candidate) => (best === null || distance(candidate) < distance(best) ? candidate : best), null);
+  if (column === null) return null;
+  const top = column[0]!;
+  if (column.length === 1 || point.y < top.y + top.h) return { placeId: top.row.placeId, side: point.x < top.x + top.w / 2 ? "before" : "after" };
+  return among(column.slice(1));
+}
+
+/**
+ * Ops that put free cards into an outline at a place (null: after the last top row), in their order. Each card
+ * gets the parent of the row at that place; the siblings there get new ranks. `places`: the value of each card at
+ * this point of the command (a card that the same command makes is not in the store yet).
+ */
+export function joinOutlineAt(context: ActionContext, outlineId: Id, places: readonly PlaceLink[], spot: RowSpot | null): Op[] {
+  const rows = outlineRows(context.store, context.graph, outlineId);
+  const joining = new Map(places.map((place) => [place.id, place]));
+  const target = spot === null ? undefined : rows.find((row) => row.placeId === spot.placeId && !joining.has(row.placeId));
+  const parent = target?.parentPlaceId ?? null;
+  const order = rows.filter((row) => row.parentPlaceId === parent && !joining.has(row.placeId)).map((row) => row.placeId);
+  const at = target === undefined ? order.length : order.indexOf(target.placeId) + (spot?.side === "after" ? 1 : 0);
+  order.splice(at, 0, ...joining.keys());
+  return [
+    ...places.map((place) => {
+      const after: PlaceLink = { ...withoutOutline(place), outline: outlineId, rank: order.indexOf(place.id) };
+      if (parent !== null) after.parent = parent;
+      return makeOp("links", place.id, place, after);
+    }),
+    ...setRanks(context, order, parent).filter((op) => !joining.has(op.id)),
+  ];
+}
+
 export function setOutlineList(context: ActionContext, outlineId: Id, list: ListStyle | null): Command {
   const before = context.store.get("outlines", outlineId);
   if (before === undefined || (before.list ?? null) === list) return { label: "Change list style", ops: [] };
@@ -417,7 +493,10 @@ function setRanks(context: ActionContext, placeIds: readonly Id[], parent: Id | 
   return ops;
 }
 
-/** Ops that delete the outlines that have no cards left when `leaving` leave the board (delete or move). */
+/**
+ * Ops that delete the outlines that have no cards left when `leaving` leave the board. Only for the format-1
+ * migration (core/migrate/legacy.ts): in the app, an outline with no cards stays.
+ */
 export function outlineCleanupOps(context: ActionContext, leaving: readonly PlaceLink[]): Op[] {
   const ops: Op[] = [];
   const leavingIds = new Set(leaving.map((place) => place.id));

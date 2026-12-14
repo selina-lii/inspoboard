@@ -8,6 +8,7 @@ import { isComposing } from "./keys";
 import { collapseAll, createItemOnBoard, createRelation, DEFAULT_SIZE, placeRecord, rightOfCards, writeText } from "../../core/actions";
 import type { Command } from "../../core/commands";
 import { withTextLink } from "../../core/refs";
+import { folderName, parseVaultUrl, VAULT_URL_PREFIX, vaultLinkMarkdown, type VaultLink } from "../../core/vaultLinks";
 import { boardOrder } from "../../core/outline";
 import type { SearchHit } from "../../core/search";
 import type { Id } from "../../core/types";
@@ -19,7 +20,7 @@ import { ItemPicker, type PickResult } from "../dialogs/ItemPicker";
 import { SearchDialog } from "../dialogs/SearchDialog";
 import { SettingsDialog, type SettingsSection } from "../dialogs/SettingsDialog";
 import { PluginMenu } from "../plugins/PluginMenu";
-import { PluginsProvider } from "../plugins/pluginsContext";
+import { PluginsProvider, type PluginRequest } from "../plugins/pluginsContext";
 import { SpeechProvider } from "../plugins/speech";
 import { SpeechBar } from "../plugins/SpeechBar";
 import { SelectionTranslate } from "../plugins/SelectionTranslate";
@@ -27,10 +28,15 @@ import { ReaderToolSlot, WebOpener, WebPagesProvider, WebReaderLayer, WhenNoPage
 import { FieldsDialog, type FieldsRequest } from "../dialogs/FieldsDialog";
 import { ItemsByKindDialog } from "../dialogs/ItemsByKindDialog";
 import { TrashDialog } from "../dialogs/TrashDialog";
+import { CompletedDialog } from "../dialogs/CompletedDialog";
 import { RecentDialog } from "../dialogs/RecentDialog";
 import { TrayPanel } from "../plugins/tray/TrayPanel";
 import { LinkBench } from "./LinkBench";
+import { ImageViewer } from "./ImageViewer";
 import { CompareBench } from "../plugins/compare/CompareBench";
+import { AskBench } from "../plugins/ask/AskBench";
+import { PluginJobChip } from "../plugins/PluginJobChip";
+import { ToolPanels } from "../plugins/tools/ToolPanels";
 import { TOOL_MENUS, TOOLBAR_GROUPS, TOOLS, toolById, type ToolId } from "../tools/registry";
 import { ToolChoice } from "../tools/ToolChoice";
 import { EditorWindows, type EditorWindowState } from "../windows/EditorWindows";
@@ -48,11 +54,12 @@ import { logEvent } from "./debugLog";
 import { CommandScopeProvider, useRunCommand, useSession, useSessionState, useStoreRevision } from "./sessionContext";
 import { useNavigation, type View, type ViewMode } from "./navigation";
 import { useShortcuts } from "./shortcuts";
+import { importVaultHere } from "../board/vaultImport";
 import { JumpProvider, WorkspaceActionsProvider, type JumpRange, type JumpRequest, type WorkspaceActions } from "./workspaceActions";
 import { applyUiLanguage } from "../i18n/domTranslate";
 import { setBackendWords } from "../../io/backend";
 import { useApplyTheme } from "./theme";
-import { isUiLanguage, translate } from "../i18n/i18n";
+import { isUiLanguage, t, translate } from "../i18n/i18n";
 import { useMapScope, useReleaseClosedCopies } from "../plugins/tray/autoCopies";
 import "../tools/tools.css";
 
@@ -73,7 +80,7 @@ const MAX_QUOTE = 160;
 // three.js is large: the galaxy (3D) loads when it first shows.
 const GalaxyView = lazy(() => import("../galaxy/GalaxyView").then((module) => ({ default: module.GalaxyView })));
 
-export function Workspace({ zenRequest = 0 }: { zenRequest?: number }) {
+export function Workspace({ zenRequest = 0, importRequest = 0, pluginRequest }: { zenRequest?: number; importRequest?: number; pluginRequest?: PluginRequest }) {
   const session = useSession();
   const state = useSessionState();
   const runCommand = useRunCommand();
@@ -108,6 +115,7 @@ export function Workspace({ zenRequest = 0 }: { zenRequest?: number }) {
   const [picker, setPicker] = useState<PickerRequest | null>(null);
   const [actionItemsOpen, setActionItemsOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
+  const [completedOpen, setCompletedOpen] = useState(false);
   const [recentOpen, setRecentOpen] = useState(false);
   const [fieldsRequest, setFieldsRequest] = useState<(FieldsRequest & { resolve(values: Record<string, string> | null): void }) | null>(null);
   /** Web pages: the provider is inside this component, so it gives its open function by a ref. */
@@ -142,7 +150,14 @@ export function Workspace({ zenRequest = 0 }: { zenRequest?: number }) {
     setBackendWords(translate);
   }, [uiLanguage, session]);
   const [jump, setJump] = useState<JumpRequest | null>(null);
+  // A jump runs once: its text mark goes after a moment, and a text that opens later does not mark it again.
+  useEffect(() => {
+    if (jump === null) return;
+    const timer = window.setTimeout(() => setJump(null), 1600);
+    return () => window.clearTimeout(timer);
+  }, [jump]);
   const [focus, setFocus] = useState<{ recordId: Id; quote: string | null; nonce: number } | null>(null);
+  const clearFocus = useCallback(() => setFocus(null), []);
   const [linkPick, setLinkPick] = useState<LinkPick | null>(null);
   const nonce = useRef(0);
   const boardId = path.at(-1)!;
@@ -294,6 +309,71 @@ export function Workspace({ zenRequest = 0 }: { zenRequest?: number }) {
     [session, openAt],
   );
 
+  /**
+   * A link to a different vault (SPEC 2.3): if the folder holds that vault, it opens in its window, at the item of
+   * the link. Else a message tells why the link does not work.
+   */
+  const openVaultLink = useCallback(
+    async (url: string) => {
+      const link = parseVaultUrl(url);
+      if (link === null) return;
+      const state = await session.vaultLinkState(link);
+      if (state === "here") {
+        if (link.item === undefined) openBoard(session.rootId, true);
+        else if (session.store.get("items", link.item) !== undefined) openAt(link.item);
+        else window.alert(t("The linked item is not in this vault any more."));
+        return;
+      }
+      const problems = {
+        missing: t("The link does not work: there is no folder \"{0}\". The vault was moved, renamed, or deleted.", link.folder),
+        empty: t("The link does not work: the folder \"{0}\" has no vault in it.", link.folder),
+        other: t("The link does not work: the folder \"{0}\" holds a different vault now.", link.folder),
+      };
+      if (state !== "open") {
+        window.alert(problems[state]);
+        return;
+      }
+      await session.openLinkedVault(link).catch((error: unknown) => window.alert(t("The linked vault could not be opened: {0}", String(error).replace(/^Error: /, ""))));
+    },
+    [session, openBoard, openAt],
+  );
+
+  /** The user picks the vault for a new vault link. Null: cancelled, or the folder has no vault (a message says so). */
+  const chooseVaultLink = useCallback(async (): Promise<VaultLink | null> => {
+    const chosen = await session.chooseVaultLink();
+    if (chosen === null) return null;
+    if (chosen.root === null) {
+      window.alert(t("The folder \"{0}\" has no vault in it.", chosen.folder));
+      return null;
+    }
+    return { folder: chosen.folder, root: chosen.root };
+  }, [session]);
+
+  /** Copies a link to an item of this vault, for the text of a different vault. */
+  const copyVaultLink = useCallback(
+    (itemId: Id) => {
+      const name = itemId === session.rootId ? folderName(session.root) : titleOf(session.store, itemId);
+      const markdown = vaultLinkMarkdown(name, { folder: session.root, root: session.rootId, ...(itemId === session.rootId ? {} : { item: itemId }) });
+      void navigator.clipboard?.writeText(markdown).catch(() => undefined);
+    },
+    [session],
+  );
+
+  // A vault link of a different window shows an item here: at the start of a new window, or in this window later.
+  useEffect(() => {
+    const show = (itemId: Id) => {
+      if (session.store.get("items", itemId) !== undefined) openAt(itemId);
+      else window.alert(t("The linked item is not in this vault any more."));
+    };
+    const preset = (window as { __INSPOBOARD_JUMP__?: string | null }).__INSPOBOARD_JUMP__;
+    if (typeof preset === "string") {
+      (window as { __INSPOBOARD_JUMP__?: string | null }).__INSPOBOARD_JUMP__ = null;
+      show(preset);
+    }
+    const stop = session.onJumpToItem(show);
+    return () => void stop.then((unlisten) => unlisten());
+  }, [session, openAt]);
+
   /** Puts [label](link:<id>) in the source text, if the selected text is still there. */
   const wrapSource = useCallback(
     (sourceId: Id, label: string, from: number, to: number, linkId: Id) => {
@@ -362,23 +442,34 @@ export function Workspace({ zenRequest = 0 }: { zenRequest?: number }) {
   const actions = useMemo<WorkspaceActions>(
     () => ({
       openRecord,
-      openBoard: (targetBoardId: Id) => openBoard(targetBoardId),
+      // With an item: a jump to it (the board centers on its card and marks it), as "Show location".
+      openBoard: (targetBoardId: Id, focusId?: Id) => {
+        if (focusId === undefined) return openBoard(targetBoardId);
+        nonce.current += 1;
+        openBoard(targetBoardId, true);
+        setFocus({ recordId: focusId, quote: null, nonce: nonce.current });
+      },
       openText,
+      openCompleted: () => setCompletedOpen(true),
       nameOf: (recordId) => titleOf(session.store, recordId),
       pickItem: (options) => new Promise((resolve) => setPicker({ ...options, resolve })),
       searchLinkTarget: (title) => new Promise((resolve) => setTargetSearch({ title, resolve })),
       searchTextLinkTarget: () => setSearchOpen(true),
       askFields: (request) => new Promise((resolve) => setFieldsRequest({ ...request, resolve })),
-      openUrl: (url, read, find, itemId) => openUrlRef.current(url, read, find, itemId),
-      jumpTo: (url, itemId) => jumpRef.current(url, itemId),
+      // A link to a different vault ("vault:…") is no web address: it opens that vault.
+      openUrl: (url, read, find, itemId) => (url.startsWith(VAULT_URL_PREFIX) ? void openVaultLink(url) : openUrlRef.current(url, read, find, itemId)),
+      jumpTo: (url, itemId) => (url.startsWith(VAULT_URL_PREFIX) ? void openVaultLink(url) : jumpRef.current(url, itemId)),
       openInBrowser: (url) => browserRef.current(url),
       createTextLink,
       followLink,
       openAt,
       showLocation,
+      openVaultLink: (url) => void openVaultLink(url),
+      chooseVaultLink,
+      copyVaultLink,
       compare: (left, right) => setComparing([left, right]),
     }),
-    [openRecord, openBoard, openText, session, createTextLink, followLink, openAt, showLocation],
+    [openRecord, openBoard, openText, session, createTextLink, followLink, openAt, showLocation, openVaultLink, chooseVaultLink, copyVaultLink],
   );
 
   /** A card of this size, centered in the visible part of the board. */
@@ -487,10 +578,21 @@ export function Workspace({ zenRequest = 0 }: { zenRequest?: number }) {
     return [...new Set(ids)].filter((id) => session.store.has("items", id));
   };
 
+  // Vault › Import Another Vault…: onto the open board, right of its cards; then the board shows the new card.
+  const lastImportRequest = useRef(importRequest);
+  useEffect(() => {
+    if (importRequest === lastImportRequest.current) return;
+    lastImportRequest.current = importRequest;
+    const places = session.graph.childrenOf(boardId);
+    const x = places.length === 0 ? 0 : Math.max(...places.map((place) => place.x + place.w)) + 80;
+    const y = places.length === 0 ? 0 : Math.min(...places.map((place) => place.y));
+    void importVaultHere(session, actions, runCommand, { boardId, x: Math.round(x), y: Math.round(y) }, actions.showLocation);
+  }, [importRequest, session, boardId, actions, runCommand]);
+
   return (
     <WorkspaceActionsProvider value={actions}>
      <JumpProvider value={jump}>
-     <PluginsProvider>
+     <PluginsProvider request={pluginRequest}>
       <SpeechProvider onShowItem={(itemId) => (textOnly && itemId === boardId ? undefined : openText(itemId))}>
       <WebPagesProvider makeHome={makeLinkObject}>
       <div className={`workspace${zen ? " zen" : ""}`}>
@@ -632,6 +734,7 @@ export function Workspace({ zenRequest = 0 }: { zenRequest?: number }) {
                 onOpenRecord={openRecord}
                 onSelectionChange={setSelection}
                 focus={focus}
+                onFocusDone={clearFocus}
                 onPick={linkPick === null ? undefined : (recordId) => finishLinkPick(recordId)}
                 onOpenDocument={setDocumentOf}
               />
@@ -699,7 +802,11 @@ export function Workspace({ zenRequest = 0 }: { zenRequest?: number }) {
         />
       )}
       <LinkBench />
+      <ImageViewer />
       <CompareBench />
+      <AskBench />
+      <PluginJobChip />
+      <ToolPanels />
       {recentOpen && (
         <RecentDialog
           onOpen={(itemId) => {
@@ -717,6 +824,17 @@ export function Workspace({ zenRequest = 0 }: { zenRequest?: number }) {
             actions.openBoard(board, itemId);
           }}
           onClose={() => setTrashOpen(false)}
+        />
+      )}
+      {completedOpen && (
+        <CompletedDialog
+          boardId={boardId}
+          onOpen={(board, itemId, inPage) => {
+            setCompletedOpen(false);
+            if (inPage) openAt(itemId);
+            else actions.openBoard(board, itemId);
+          }}
+          onClose={() => setCompletedOpen(false)}
         />
       )}
       {searchOpen && (
