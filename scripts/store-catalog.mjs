@@ -58,7 +58,8 @@ export function catalog() {
         homepage: manifest.homepage ?? `${REPO}/tree/main/plugins/${name}`,
         // The release files follow scripts/release.mjs: inspoboard-<plugin>-<version>-<os>-<arch>.zip.
         download: `${REPO}/releases`,
-        platforms: manifest.protocol >= 2 ? ["macos"] : ["macos", "windows", "linux"],
+        // A plugin that the app builds (a Python script) runs on macOS and Linux.
+        platforms: manifest.python !== undefined ? ["macos", "linux"] : manifest.protocol >= 2 ? ["macos"] : ["macos", "windows", "linux"],
         // True: no release package; build it on this computer (npm run plugins -- <id> --install <plugins folder>).
         local: manifest.store === false,
       };

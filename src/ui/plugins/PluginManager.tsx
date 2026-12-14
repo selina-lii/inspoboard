@@ -175,6 +175,22 @@ export function PluginManager({ startImport, startPlugin, onClose }: { startImpo
     }
   };
 
+  /** Store › Install of a plugin without a release package: the app builds it on this computer. */
+  const installLocal = async (id: string) => {
+    if (manager.store === undefined) return;
+    setError(null);
+    setDownloading(id);
+    try {
+      const name = await manager.store.installLocal(id);
+      await plugins.reload();
+      setSelected(name);
+    } catch (problem) {
+      setError(String(problem).replace(/^Error: /, ""));
+    } finally {
+      setDownloading(null);
+    }
+  };
+
   const install = async () => {
     if (importing === null) return;
     setImporting({ ...importing, busy: true, error: null });
@@ -241,6 +257,7 @@ export function PluginManager({ startImport, startPlugin, onClose }: { startImpo
             store={manager.store}
             busyId={downloading}
             onInstall={(id) => void installFromStore(id)}
+            onInstallLocal={(id) => void installLocal(id)}
             selected={selected}
             onSelect={setSelected}
             renderInstalled={(plugin) => (

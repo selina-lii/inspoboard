@@ -1763,5 +1763,10 @@
   "{0} installed": "已安装 {0} 个",
   "All plugins": "全部插件",
   "Runs as a program of yours: no sandbox.": "作为你的程序运行：没有沙盒。",
-  "Build it on this computer: npm run plugins -- {0} --install <plugins folder> (see its README).": "在这台电脑上构建：npm run plugins -- {0} --install <插件文件夹>（见其 README）。"
+  "Build it on this computer: npm run plugins -- {0} --install <plugins folder> (see its README).": "在这台电脑上构建：npm run plugins -- {0} --install <插件文件夹>（见其 README）。",
+  "This app build has no source of \"{0}\". Build it from the repo: npm run plugins -- {1} --install <plugins folder>.": "这个应用版本没有「{0}」的源代码。请在仓库中构建：npm run plugins -- {1} --install <插件文件夹>。",
+  "This Python cannot load {0}: {1}": "这个 Python 无法载入 {0}：{1}",
+  "The answer of the Python is not JSON: {0}": "Python 的回答不是 JSON：{0}",
+  "Choose the Python of your NeuroPy environment (…/envs/<name>/bin/python)": "选择你的 NeuroPy 环境的 Python（…/envs/<名称>/bin/python）",
+  "No Python chosen: the plugin is not installed.": "没有选择 Python：插件未安装。"
 }

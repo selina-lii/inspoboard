@@ -202,7 +202,8 @@
       "homepage": "https://github.com/selina-lii/inspoboard/tree/main/plugins/spikesort-helper",
       "download": "https://github.com/selina-lii/inspoboard/releases",
       "platforms": [
-        "macos"
+        "macos",
+        "linux"
       ],
       "local": true
     },

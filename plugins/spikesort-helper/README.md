@@ -13,7 +13,9 @@ The code is NeuroPy's: this plugin only calls it (`main.py`).
 
 ## Build and install
 
-It is not in the releases: build it on each computer (macOS or Linux), from the repo folder.
+In the app: Plugin store → Spike sort helper → **Install**. The app builds it on this computer (macOS or Linux): it
+finds the Python of the NeuroPy environment (the places below), else it asks you to choose that Python. It is not in
+the releases. From the repo folder, the same build:
 
 ```sh
 npm run plugins -- spikesort-helper --install <plugins folder>

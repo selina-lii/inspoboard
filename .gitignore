@@ -34,3 +34,4 @@ src-tauri/bundled-plugins/netgate/
 
 # The .deb that scripts/flatpak.mjs copies here.
 packaging/flatpak/inspoboard.deb
+src-tauri/bundled-plugins/*-source/

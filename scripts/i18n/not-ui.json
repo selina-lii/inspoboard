@@ -112,6 +112,7 @@
     "{0} watchdog: The UI responds again, after {1} s.",
     "{0}.{1} failed after {2} s: {3}",
     "{0}: imported from {1}.",
-    "{0}px repeat(7, {1}px)"
+    "{0}px repeat(7, {1}px)",
+    "store: built and installed {0} with {1}."
   ]
 }

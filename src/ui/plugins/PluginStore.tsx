@@ -132,6 +132,7 @@ export function StoreView({
   store,
   busyId,
   onInstall,
+  onInstallLocal,
   selected,
   onSelect,
   renderInstalled,
@@ -140,6 +141,7 @@ export function StoreView({
   store: PluginManagerHost["store"];
   busyId: string | null;
   onInstall(id: string): void;
+  onInstallLocal(id: string): void;
   selected: string | null;
   onSelect(id: string | null): void;
   renderInstalled(plugin: Plugin): ReactNode;
@@ -192,7 +194,7 @@ export function StoreView({
   ) => {
     const busy = busyId === entry.id;
     // A card shows only buttons; the notes are on the plugin page.
-    if (card && (status.kind === "build" || status.kind === "no-release")) return null;
+    if (card && status.kind === "no-release") return null;
     if (status.kind === "installed") {
       return (
         <button
@@ -204,7 +206,11 @@ export function StoreView({
       );
     }
     if (status.kind === "build")
-      return <span className="muted plugin-store-note">{t("Build it on this computer: npm run plugins -- {0} --install <plugins folder> (see its README).", entry.id)}</span>;
+      return (
+        <button className="plugin-store-install" disabled={busyId !== null || store === undefined} onClick={() => onInstallLocal(entry.id)}>
+          {busy ? <LoaderCircle size={12} className="spin" /> : <Download size={12} />} {t("Install")}
+        </button>
+      );
     if (status.kind === "no-release")
       return <span className="muted plugin-store-note">{t("Not in a release for this system yet.")}</span>;
     if (status.kind === "no-store") return null;

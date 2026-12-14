@@ -103,13 +103,13 @@ fn plugins_folder(_app: &AppHandle) -> Option<PathBuf> {
     Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("data").join("plugins"))
 }
 
-/// Release builds: the folder that the user selected, from the app config folder.
+/// Release builds: the folder that the user selected (app config folder), else the default folder: "plugins" in the
+/// app data folder (macOS: ~/Library/Application Support/app.inspoboard.desktop/plugins; Linux:
+/// ~/.local/share/app.inspoboard.desktop/plugins; in the Flatpak: ~/.var/app/app.inspoboard.desktop/data/…).
 #[cfg(not(debug_assertions))]
 fn plugins_folder(app: &AppHandle) -> Option<PathBuf> {
-    let config = app.path().app_config_dir().ok()?.join(CONFIG_FILE);
-    let text = fs::read_to_string(config).ok()?;
-    let value: Value = serde_json::from_str(&text).ok()?;
-    value.get("folder").and_then(Value::as_str).map(PathBuf::from)
+    let chosen = app.path().app_config_dir().ok().map(|config| config.join(CONFIG_FILE)).and_then(|config| fs::read_to_string(config).ok()).and_then(|text| serde_json::from_str::<Value>(&text).ok()).and_then(|value| value.get("folder").and_then(Value::as_str).map(PathBuf::from));
+    chosen.or_else(|| app.path().app_data_dir().ok().map(|data| data.join("plugins")))
 }
 
 /// Reads and checks the manifest of one plugin folder.
@@ -397,7 +397,9 @@ pub fn list_plugins(app: AppHandle, state: State<'_, PluginState>) -> Vec<Plugin
 }
 
 pub(crate) fn plugins_root(app: &AppHandle) -> Result<PathBuf, String> {
-    plugins_folder(app).ok_or_else(|| "No plugins folder is set. Select one in Settings → Plugins.".to_string())
+    let folder = plugins_folder(app).ok_or_else(|| "No plugins folder is set. Select one in Settings → Plugins.".to_string())?;
+    fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    Ok(folder)
 }
 
 /// The plugins in a .zip file or a folder that the user chose, with their checks. Nothing is written.
@@ -483,7 +485,7 @@ fn blocked_folders(app: &AppHandle, write: bool) -> Vec<PathBuf> {
 }
 
 /// Checks a folder and allows it for a plugin. Returns the canonical path.
-fn allow(app: &AppHandle, name: &str, path: &Path, write: bool) -> Result<String, String> {
+pub(crate) fn allow(app: &AppHandle, name: &str, path: &Path, write: bool) -> Result<String, String> {
     let folder = plugin_folder(app, name)?;
     let manifest = read_manifest(&folder)?;
     if manifest.protocol < 2 || manifest.data() != "folders" {

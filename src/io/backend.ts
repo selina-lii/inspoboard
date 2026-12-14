@@ -315,6 +315,8 @@ export type PluginManagerHost = {
     list(): Promise<StoreList>;
     setup(): Promise<string>;
     download(id: string): Promise<{ path: string; inspection: PluginInspection }>;
+    /** Builds a plugin that has no release package on this computer (it finds its Python) and installs it. */
+    installLocal(id: string): Promise<string>;
   };
 };
 
@@ -382,6 +384,7 @@ export const tauriPlugins: PluginHost = {
       list: () => invoke<StoreList>("store_list"),
       setup: () => invoke<string>("store_setup"),
       download: (id) => invoke<{ path: string; inspection: PluginInspection }>("store_download", { id }),
+      installLocal: (id) => invoke<string>("store_install_local", { id }),
     },
   },
 };

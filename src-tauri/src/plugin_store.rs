@@ -235,6 +235,109 @@ pub fn store_download(app: AppHandle, id: String) -> Result<StoreDownload, Strin
     Ok(StoreDownload { path: path.to_string_lossy().to_string(), inspection })
 }
 
+/// The source of a plugin that the app builds on this computer (`"store": false` with `python` in its plugin.json,
+/// for example the spike sort helper): main.py, plugin.json, README.md in bundled-plugins/<id>-source.
+fn bundled_source(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_') {
+        return Err(format!("\"{id}\" is not a plugin name."));
+    }
+    let folder = app.path().resource_dir().map_err(|error| error.to_string())?.join("bundled-plugins").join(format!("{id}-source"));
+    if !folder.join("main.py").is_file() {
+        return Err(format!("This app build has no source of \"{id}\". Build it from the repo: npm run plugins -- {id} --install <plugins folder>."));
+    }
+    Ok(folder)
+}
+
+/// The places to look for the Python of a plugin: its variable, then its default places (`~` is the home folder).
+pub fn python_places(settings: &Value, home: &Path) -> Vec<PathBuf> {
+    let variable = settings.get("env").and_then(Value::as_str).and_then(|name| std::env::var(name).ok()).filter(|value| !value.is_empty());
+    let defaults: Vec<String> = match settings.get("default") {
+        Some(Value::String(one)) => vec![one.clone()],
+        Some(Value::Array(many)) => many.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        _ => Vec::new(),
+    };
+    variable.into_iter().chain(defaults).map(|path| match path.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None => PathBuf::from(path),
+    }).collect()
+}
+
+/// The folders that the plugin reads: the environment of the Python, and the folder of each package (if outside it).
+fn python_folders(python: &Path, packages: &[String]) -> Result<Value, String> {
+    let script = format!(
+        "import importlib, json, pathlib, sys\nfolders = {{sys.prefix: 'The Python environment (its programs and packages)'}}\nfor name in {}:\n    root = str(pathlib.Path(importlib.import_module(name).__file__).resolve().parent)\n    if not root.startswith(sys.prefix): folders[root] = f'The code of {{name}}'\nprint(json.dumps([{{'path': str(pathlib.Path(p).resolve()), 'why': w}} for p, w in folders.items()]))",
+        serde_json::to_string(packages).unwrap_or_else(|_| "[]".into())
+    );
+    let output = std::process::Command::new(python).arg("-c").arg(&script).output().map_err(|error| format!("{}: {error}", python.display()))?;
+    if !output.status.success() {
+        let text = String::from_utf8_lossy(&output.stderr);
+        let last = text.lines().last().unwrap_or("").to_string();
+        return Err(format!("This Python cannot load {}: {last}", packages.join(", ")));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    serde_json::from_str(text.lines().last().unwrap_or("")).map_err(|error| format!("The answer of the Python is not JSON: {error}"))
+}
+
+/// Writes the plugin folder: `run` (main.py with the Python in its first line), plugin.json (with the folders that
+/// it reads, without the build settings), README.md.
+pub fn build_python_plugin(source: &Path, python: &Path, out: &Path) -> Result<(), String> {
+    let text = fs::read_to_string(source.join("plugin.json")).map_err(|error| error.to_string())?;
+    let mut manifest: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    let settings = manifest.as_object_mut().and_then(|object| object.remove("python")).unwrap_or(Value::Null);
+    let packages: Vec<String> = settings.get("packages").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+    manifest["folders"] = python_folders(python, &packages)?;
+    fs::create_dir_all(out).map_err(|error| format!("{}: {error}", out.display()))?;
+    let main = fs::read_to_string(source.join("main.py")).map_err(|error| error.to_string())?;
+    let run = out.join("run");
+    fs::write(&run, format!("#!{}\n{main}", python.display())).map_err(|error| error.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&run, fs::Permissions::from_mode(0o755)).map_err(|error| error.to_string())?;
+    }
+    fs::write(out.join("plugin.json"), format!("{}\n", serde_json::to_string_pretty(&manifest).unwrap_or_default())).map_err(|error| error.to_string())?;
+    if source.join("README.md").is_file() {
+        fs::copy(source.join("README.md"), out.join("README.md")).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// Store › Install of a plugin that is built on this computer (no release package): it finds the Python (else the
+/// user chooses it), writes the plugin, imports it with the usual checks, and allows the folders that it reads.
+#[tauri::command(async)]
+pub fn store_install_local(app: AppHandle, id: String) -> Result<String, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let root = crate::plugin_host::plugins_root(&app)?;
+    let source = bundled_source(&app, &id)?;
+    let manifest: Value = serde_json::from_str(&fs::read_to_string(source.join("plugin.json")).map_err(|error| error.to_string())?).map_err(|error| error.to_string())?;
+    let settings = manifest.get("python").cloned().unwrap_or(Value::Null);
+    let home = app.path().home_dir().map_err(|error| error.to_string())?;
+    let python = match python_places(&settings, &home).into_iter().find(|path| path.is_file()) {
+        Some(found) => found,
+        None => {
+            let chosen = app.dialog().file().set_title("Choose the Python of your NeuroPy environment (…/envs/<name>/bin/python)").blocking_pick_file();
+            let Some(chosen) = chosen else { return Err("No Python chosen: the plugin is not installed.".to_string()) };
+            chosen.into_path().map_err(|error| error.to_string())?
+        }
+    };
+    let stage = app.path().app_cache_dir().map_err(|error| error.to_string())?.join("store-build");
+    let _ = fs::remove_dir_all(&stage);
+    let out = stage.join(&id);
+    build_python_plugin(&source, &python, &out)?;
+    let name = crate::plugin_install::import(&stage, &id, &root);
+    let _ = fs::remove_dir_all(&stage);
+    let name = name?;
+    // The user pressed Install: the folders that it must read (its Python and its packages) are allowed, read only.
+    let built: Value = serde_json::from_str(&fs::read_to_string(root.join(&name).join("plugin.json")).map_err(|error| error.to_string())?).map_err(|error| error.to_string())?;
+    for ask in built.get("folders").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(path) = ask.get("path").and_then(Value::as_str) {
+            crate::plugin_host::allow(&app, &name, Path::new(path), false)?;
+        }
+    }
+    crate::debug_log::write("plugin", &format!("store: built and installed {name} with {}.", python.display()));
+    Ok(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,5 +379,51 @@ mod tests {
         let path = folder.path().join("a");
         fs::write(&path, "abc").unwrap();
         assert_eq!(sha256_file(&path).unwrap(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+
+    #[test]
+    fn python_places_use_the_variable_then_the_defaults() {
+        let settings = json!({ "env": "INSPOBOARD_TEST_NO_SUCH_VAR", "default": ["~/a/bin/python", "/b/bin/python"] });
+        let places = python_places(&settings, Path::new("/home/me"));
+        assert_eq!(places, vec![PathBuf::from("/home/me/a/bin/python"), PathBuf::from("/b/bin/python")]);
+    }
+
+    /// Builds the spike sort helper from its source with a Python of this computer (any python3: the package is
+    /// "json", which every Python has).
+    #[test]
+    fn builds_a_python_plugin() {
+        let Some(python) = ["/usr/bin/python3", "/usr/local/bin/python3", "/opt/homebrew/bin/python3"].into_iter().map(PathBuf::from).find(|path| path.is_file()) else { return };
+        let source = tempfile::tempdir().unwrap();
+        fs::write(source.path().join("main.py"), "print('hi')\n").unwrap();
+        fs::write(source.path().join("plugin.json"), r#"{"protocol": 2, "id": "x", "title": "X", "version": "1", "exec": "run", "python": {"default": "~/p", "packages": ["json"]}}"#).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        build_python_plugin(source.path(), &python, out.path()).unwrap();
+        let run = fs::read_to_string(out.path().join("run")).unwrap();
+        assert!(run.starts_with(&format!("#!{}\n", python.display())));
+        let manifest: Value = serde_json::from_str(&fs::read_to_string(out.path().join("plugin.json")).unwrap()).unwrap();
+        assert!(manifest.get("python").is_none());
+        assert!(!manifest["folders"].as_array().unwrap().is_empty());
+        let output = std::process::Command::new(out.path().join("run")).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "hi\n");
+    }
+
+    /// The real spike sort helper source: built (with python3 and the package "json") and imported as the app does.
+    #[test]
+    fn builds_and_imports_the_spike_sort_helper() {
+        let Some(python) = ["/usr/bin/python3", "/usr/local/bin/python3", "/opt/homebrew/bin/python3"].into_iter().map(PathBuf::from).find(|path| path.is_file()) else { return };
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins/spikesort-helper");
+        let source = tempfile::tempdir().unwrap();
+        for file in ["main.py", "README.md"] {
+            fs::copy(repo.join(file), source.path().join(file)).unwrap();
+        }
+        let mut manifest: Value = serde_json::from_str(&fs::read_to_string(repo.join("plugin.json")).unwrap()).unwrap();
+        manifest["python"]["packages"] = json!(["json"]);
+        fs::write(source.path().join("plugin.json"), manifest.to_string()).unwrap();
+        let stage = tempfile::tempdir().unwrap();
+        build_python_plugin(source.path(), &python, &stage.path().join("spikesort-helper")).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let name = crate::plugin_install::import(stage.path(), "spikesort-helper", root.path()).unwrap();
+        assert_eq!(name, "spikesort-helper");
+        assert!(crate::plugin_host::read_manifest(&root.path().join(&name)).is_ok());
     }
 }
