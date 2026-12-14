@@ -180,6 +180,7 @@ pub fn run() {
             plugin_store::store_setup,
             plugin_store::store_download,
             plugin_store::store_install_local,
+            plugin_store::store_pick_file,
             subtitle::subtitle_set,
             subtitle::subtitle_text,
             subtitle::subtitle_dismiss,

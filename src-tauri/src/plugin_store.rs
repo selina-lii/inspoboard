@@ -305,23 +305,71 @@ pub fn build_python_plugin(source: &Path, python: &Path, out: &Path) -> Result<(
     Ok(())
 }
 
-/// Store › Install of a plugin that is built on this computer (no release package): it finds the Python (else the
-/// user chooses it), writes the plugin, imports it with the usual checks, and allows the folders that it reads.
+/// All Pythons on this computer, the likely ones first: the places of the plugin, the conda/mamba/pyenv environments
+/// (each `envs/*`), the active environment, and the PATH. Only the files that are there, each once.
+pub fn all_pythons(settings: &Value, home: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = python_places(settings, home);
+    let mut bases: Vec<PathBuf> = ["miniforge3", "mambaforge", "miniconda3", "anaconda3", "micromamba", ".conda", ".local/share/mamba", "opt/miniconda3", "opt/anaconda3"].iter().map(|name| home.join(name)).collect();
+    bases.extend(["/opt/conda", "/opt/miniconda3", "/opt/anaconda3", "/opt/homebrew/Caskroom/miniforge/base", "/usr/local/miniconda3"].iter().map(PathBuf::from));
+    if let Some(prefix) = std::env::var_os("CONDA_PREFIX") {
+        found.push(PathBuf::from(prefix).join("bin/python"));
+    }
+    for base in &bases {
+        if let Ok(envs) = fs::read_dir(base.join("envs")) {
+            let mut envs: Vec<PathBuf> = envs.flatten().map(|entry| entry.path().join("bin/python")).collect();
+            envs.sort();
+            found.extend(envs);
+        }
+        found.push(base.join("bin/python"));
+    }
+    if let Ok(versions) = fs::read_dir(home.join(".pyenv/versions")) {
+        found.extend(versions.flatten().map(|entry| entry.path().join("bin/python")));
+    }
+    for folder in std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect::<Vec<_>>()).unwrap_or_default() {
+        found.push(folder.join("python3"));
+        found.push(folder.join("python"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    found.into_iter().filter(|path| path.is_file() && seen.insert(fs::canonicalize(path).unwrap_or_else(|_| path.clone()))).collect()
+}
+
+/// True: this Python can import all the packages.
+fn imports(python: &Path, packages: &[String]) -> bool {
+    let script = if packages.is_empty() { "pass".to_string() } else { format!("import {}", packages.join(", ")) };
+    std::process::Command::new(python).arg("-c").arg(script).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|status| status.success())
+}
+
+/// The start of the error when no Python can be found: the app then asks for a path (Store: a text field).
+pub const NEED_PYTHON: &str = "NEED_PYTHON:";
+
+/// Store › Install of a plugin that is built on this computer (no release package). It looks for a Python that can
+/// import the packages of the plugin (or uses `python`, a path that the user typed), writes the plugin, imports it
+/// with the usual checks, and allows the folders that it reads.
 #[tauri::command(async)]
-pub fn store_install_local(app: AppHandle, id: String) -> Result<String, String> {
-    use tauri_plugin_dialog::DialogExt;
+pub fn store_install_local(app: AppHandle, id: String, python: Option<String>) -> Result<String, String> {
     let root = crate::plugin_host::plugins_root(&app)?;
     let source = bundled_source(&app, &id)?;
     let manifest: Value = serde_json::from_str(&fs::read_to_string(source.join("plugin.json")).map_err(|error| error.to_string())?).map_err(|error| error.to_string())?;
     let settings = manifest.get("python").cloned().unwrap_or(Value::Null);
+    let packages: Vec<String> = settings.get("packages").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
     let home = app.path().home_dir().map_err(|error| error.to_string())?;
-    let python = match python_places(&settings, &home).into_iter().find(|path| path.is_file()) {
-        Some(found) => found,
-        None => {
-            let chosen = app.dialog().file().set_title("Choose the Python of your NeuroPy environment (…/envs/<name>/bin/python)").blocking_pick_file();
-            let Some(chosen) = chosen else { return Err("No Python chosen: the plugin is not installed.".to_string()) };
-            chosen.into_path().map_err(|error| error.to_string())?
+    let python = match python.map(|typed| typed.trim().to_string()).filter(|typed| !typed.is_empty()) {
+        Some(typed) => {
+            let typed = match typed.strip_prefix("~/") {
+                Some(rest) => home.join(rest),
+                None => PathBuf::from(typed),
+            };
+            // A folder of an environment is also good: its bin/python.
+            let path = if typed.is_dir() { typed.join("bin/python") } else { typed };
+            if !path.is_file() {
+                return Err(format!("{NEED_PYTHON}There is no Python at {}.", path.display()));
+            }
+            if !imports(&path, &packages) {
+                return Err(format!("{NEED_PYTHON}The Python at {} cannot import {}.", path.display(), packages.join(", ")));
+            }
+            path
         }
+        None => all_pythons(&settings, &home).into_iter().find(|path| imports(path, &packages)).ok_or_else(|| format!("{NEED_PYTHON}No Python on this computer can import {}.", packages.join(", ")))?,
     };
     let stage = app.path().app_cache_dir().map_err(|error| error.to_string())?.join("store-build");
     let _ = fs::remove_dir_all(&stage);
@@ -339,6 +387,18 @@ pub fn store_install_local(app: AppHandle, id: String) -> Result<String, String>
     }
     crate::debug_log::write("plugin", &format!("store: built and installed {name} with {}.", python.display()));
     Ok(name)
+}
+
+/// Store › Install › Browse…: a file of the computer (the path goes into the text field; the user can also paste one).
+#[tauri::command]
+pub async fn store_pick_file(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || match app.dialog().file().blocking_pick_file() {
+        Some(chosen) => chosen.into_path().map(|path| Some(path.to_string_lossy().to_string())).map_err(|error| error.to_string()),
+        None => Ok(None),
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[cfg(test)]
@@ -428,5 +488,19 @@ mod tests {
         let name = crate::plugin_install::import(stage.path(), "spikesort-helper", root.path()).unwrap();
         assert_eq!(name, "spikesort-helper");
         assert!(crate::plugin_host::read_manifest(&root.path().join(&name)).is_ok());
+    }
+
+    #[test]
+    fn finds_the_pythons_of_conda_environments() {
+        let home = tempfile::tempdir().unwrap();
+        for env in ["miniforge3/envs/A", "miniconda3/envs/B", ".conda/envs/C"] {
+            let bin = home.path().join(env).join("bin");
+            fs::create_dir_all(&bin).unwrap();
+            fs::write(bin.join("python"), "").unwrap();
+        }
+        let found = all_pythons(&Value::Null, home.path());
+        for env in ["miniforge3/envs/A", "miniconda3/envs/B", ".conda/envs/C"] {
+            assert!(found.contains(&home.path().join(env).join("bin/python")), "{env}");
+        }
     }
 }

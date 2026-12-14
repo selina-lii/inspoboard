@@ -113,6 +113,7 @@
     "{0}.{1} failed after {2} s: {3}",
     "{0}: imported from {1}.",
     "{0}px repeat(7, {1}px)",
-    "store: built and installed {0} with {1}."
+    "store: built and installed {0} with {1}.",
+    "~/miniforge3/envs/NeuroPy2/bin/python"
   ]
 }

@@ -6,7 +6,7 @@ import { AlertTriangle, Check, ChevronDown, ExternalLink, FolderOpen, LoaderCirc
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { PluginCandidate, PluginCheck, PluginInspection } from "../../io/backend";
-import { t } from "../i18n/i18n";
+import { t, translate } from "../i18n/i18n";
 import { pluginIcon } from "./PluginMenu";
 import { InstalledPrivacy, StoreView } from "./PluginStore";
 import { toggleToolPanel } from "./tools/ToolPanels";
@@ -175,17 +175,25 @@ export function PluginManager({ startImport, startPlugin, onClose }: { startImpo
     }
   };
 
-  /** Store › Install of a plugin without a release package: the app builds it on this computer. */
-  const installLocal = async (id: string) => {
+  /**
+   * Store › Install of a plugin without a release package: the app builds it on this computer. It finds the Python
+   * itself; only if no Python works, it asks for a path (`needPython`: a text field, paste or Browse…).
+   */
+  const [needPython, setNeedPython] = useState<{ id: string; message: string; path: string } | null>(null);
+  const installLocal = async (id: string, python?: string) => {
     if (manager.store === undefined) return;
     setError(null);
     setDownloading(id);
     try {
-      const name = await manager.store.installLocal(id);
+      const name = await manager.store.installLocal(id, python);
+      setNeedPython(null);
       await plugins.reload();
       setSelected(name);
     } catch (problem) {
-      setError(String(problem).replace(/^Error: /, ""));
+      // The message in the UI language first (its pattern has the NEED_PYTHON: start as {0}).
+      const text = translate(String(problem).replace(/^Error: /, ""));
+      if (text.startsWith("NEED_PYTHON:")) setNeedPython({ id, message: text.slice("NEED_PYTHON:".length), path: python ?? "" });
+      else setError(text);
     } finally {
       setDownloading(null);
     }
@@ -249,6 +257,38 @@ export function PluginManager({ startImport, startPlugin, onClose }: { startImpo
             <X size={14} />
           </button>
         </div>
+        {needPython !== null && importing === null && (
+          <div className="plugin-store-banner plugin-store-python">
+            <div>
+              <b>{t("Which Python has NeuroPy?")}</b>
+              <div className="muted">{needPython.message} {t("Paste the path of its Python, or of its environment folder.")}</div>
+              <div className="plugin-store-python-row">
+                <input
+                  value={needPython.path}
+                  placeholder="~/miniforge3/envs/NeuroPy2/bin/python"
+                  spellCheck={false}
+                  onChange={(event) => setNeedPython({ ...needPython, path: event.target.value })}
+                  onKeyDown={(event) => event.key === "Enter" && needPython.path.trim() !== "" && void installLocal(needPython.id, needPython.path)}
+                />
+                <button
+                  onClick={() =>
+                    void manager.store?.pickFile().then((path) => {
+                      if (path !== null) setNeedPython({ ...needPython, path });
+                    })
+                  }
+                >
+                  {t("Browse…")}
+                </button>
+                <button className="plugin-store-install" disabled={needPython.path.trim() === "" || downloading !== null} onClick={() => void installLocal(needPython.id, needPython.path)}>
+                  {downloading !== null ? <LoaderCircle size={12} className="spin" /> : null} {t("Install")}
+                </button>
+                <button className="icon-button small" data-tip={t("Cancel")} onClick={() => setNeedPython(null)}>
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {importing !== null ? (
           <ImportView importing={importing} onChoose={(chosen) => setImporting({ ...importing, chosen })} onCancel={() => setImporting(null)} onInstall={() => void install()} />
         ) : (

@@ -1768,5 +1768,11 @@
   "This Python cannot load {0}: {1}": "這個 Python 無法載入 {0}：{1}",
   "The answer of the Python is not JSON: {0}": "Python 的回答不是 JSON：{0}",
   "Choose the Python of your NeuroPy environment (…/envs/<name>/bin/python)": "選擇你的 NeuroPy 環境的 Python（…/envs/<名稱>/bin/python）",
-  "No Python chosen: the plugin is not installed.": "沒有選擇 Python：插件未安裝。"
+  "No Python chosen: the plugin is not installed.": "沒有選擇 Python：插件未安裝。",
+  "Which Python has NeuroPy?": "哪個 Python 裝有 NeuroPy？",
+  "Paste the path of its Python, or of its environment folder.": "粘貼它的 Python 路徑，或它的環境文件夾。",
+  "Browse…": "瀏覽…",
+  "{0}There is no Python at {1}.": "{0}{1} 沒有 Python。",
+  "{0}The Python at {1} cannot import {2}.": "{0}{1} 的 Python 無法載入 {2}。",
+  "{0}No Python on this computer can import {1}.": "{0}這台電腦上沒有能載入 {1} 的 Python。"
 }

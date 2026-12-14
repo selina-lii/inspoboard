@@ -129,3 +129,7 @@
 .plugin-store-split .plugin-manager-list { max-height: none; }
 .plugin-store-have { color: #2f9e6a; flex: none; }
 .plugin-store-update { display: flex; justify-content: flex-end; padding: 10px 16px 0; }
+.plugin-store-python { margin: 10px 12px 0; }
+.plugin-store-python > div { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.plugin-store-python-row { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.plugin-store-python-row input { flex: 1; min-width: 0; font: inherit; font-family: ui-monospace, monospace; font-size: 12px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
