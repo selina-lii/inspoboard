@@ -181,7 +181,6 @@ pub fn run() {
             plugin_store::store_download,
             plugin_store::store_install_local,
             plugin_store::store_pick_file,
-            plugin_store::store_find_python,
             subtitle::subtitle_set,
             subtitle::subtitle_text,
             subtitle::subtitle_dismiss,

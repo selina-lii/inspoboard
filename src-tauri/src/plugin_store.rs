@@ -251,27 +251,13 @@ fn bundled_source(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
     Ok(folder)
 }
 
-/// The places to look for the Python of a plugin: its variable, then its default places (`~` is the home folder).
-pub fn python_places(settings: &Value, home: &Path) -> Vec<PathBuf> {
-    let variable = settings.get("env").and_then(Value::as_str).and_then(|name| std::env::var(name).ok()).filter(|value| !value.is_empty());
-    let defaults: Vec<String> = match settings.get("default") {
-        Some(Value::String(one)) => vec![one.clone()],
-        Some(Value::Array(many)) => many.iter().filter_map(Value::as_str).map(str::to_string).collect(),
-        _ => Vec::new(),
-    };
-    variable.into_iter().chain(defaults).map(|path| match path.strip_prefix("~/") {
-        Some(rest) => home.join(rest),
-        None => PathBuf::from(path),
-    }).collect()
-}
-
 /// The folders that the plugin reads: the environment of the Python, and the folder of each package (if outside it).
-fn python_folders(python: &Path, packages: &[String]) -> Result<Value, String> {
+fn python_folders(python: &Path, packages: &[String], extra: Option<&Path>) -> Result<Value, String> {
     let script = format!(
         "import importlib, json, pathlib, sys\nfolders = {{sys.prefix: 'The Python environment (its programs and packages)'}}\nfor name in {}:\n    root = str(pathlib.Path(importlib.import_module(name).__file__).resolve().parent)\n    if not root.startswith(sys.prefix): folders[root] = f'The code of {{name}}'\nprint(json.dumps([{{'path': str(pathlib.Path(p).resolve()), 'why': w}} for p, w in folders.items()]))",
         serde_json::to_string(packages).unwrap_or_else(|_| "[]".into())
     );
-    let output = std::process::Command::new(python).arg("-c").arg(&script).output().map_err(|error| format!("{}: {error}", python.display()))?;
+    let output = python_command(python, extra).arg("-c").arg(&script).output().map_err(|error| format!("{}: {error}", python.display()))?;
     if !output.status.success() {
         let text = String::from_utf8_lossy(&output.stderr);
         let last = text.lines().last().unwrap_or("").to_string();
@@ -283,16 +269,18 @@ fn python_folders(python: &Path, packages: &[String]) -> Result<Value, String> {
 
 /// Writes the plugin folder: `run` (main.py with the Python in its first line), plugin.json (with the folders that
 /// it reads, without the build settings), README.md.
-pub fn build_python_plugin(source: &Path, python: &Path, out: &Path) -> Result<(), String> {
+pub fn build_python_plugin(source: &Path, python: &Path, extra: Option<&Path>, out: &Path) -> Result<(), String> {
     let text = fs::read_to_string(source.join("plugin.json")).map_err(|error| error.to_string())?;
     let mut manifest: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
     let settings = manifest.as_object_mut().and_then(|object| object.remove("python")).unwrap_or(Value::Null);
     let packages: Vec<String> = settings.get("packages").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
-    manifest["folders"] = python_folders(python, &packages)?;
+    manifest["folders"] = python_folders(python, &packages, extra)?;
     fs::create_dir_all(out).map_err(|error| format!("{}: {error}", out.display()))?;
     let main = fs::read_to_string(source.join("main.py")).map_err(|error| error.to_string())?;
     let run = out.join("run");
-    fs::write(&run, format!("#!{}\n{main}", python.display())).map_err(|error| error.to_string())?;
+    // A code folder that the user gave (the folder that has the package, as in PYTHONPATH): first in sys.path.
+    let path_line = extra.map(|folder| format!("import sys; sys.path.insert(0, {})\n", serde_json::to_string(&folder.to_string_lossy()).unwrap_or_default())).unwrap_or_default();
+    fs::write(&run, format!("#!{}\n{path_line}{main}", python.display())).map_err(|error| error.to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -305,76 +293,69 @@ pub fn build_python_plugin(source: &Path, python: &Path, out: &Path) -> Result<(
     Ok(())
 }
 
-/// All Pythons on this computer, the likely ones first: the places of the plugin, the conda/mamba/pyenv environments
-/// (each `envs/*`), the active environment, and the PATH. Only the files that are there, each once.
-pub fn all_pythons(settings: &Value, home: &Path) -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = python_places(settings, home);
-    let mut bases: Vec<PathBuf> = ["miniforge3", "mambaforge", "miniconda3", "anaconda3", "micromamba", ".conda", ".local/share/mamba", "opt/miniconda3", "opt/anaconda3"].iter().map(|name| home.join(name)).collect();
-    bases.extend(["/opt/conda", "/opt/miniconda3", "/opt/anaconda3", "/opt/homebrew/Caskroom/miniforge/base", "/usr/local/miniconda3"].iter().map(PathBuf::from));
-    if let Some(prefix) = std::env::var_os("CONDA_PREFIX") {
-        found.push(PathBuf::from(prefix).join("bin/python"));
-    }
-    for base in &bases {
-        if let Ok(envs) = fs::read_dir(base.join("envs")) {
-            let mut envs: Vec<PathBuf> = envs.flatten().map(|entry| entry.path().join("bin/python")).collect();
-            envs.sort();
-            found.extend(envs);
+/// A command for a Python; with `extra`, that folder goes first in PYTHONPATH.
+fn python_command(python: &Path, extra: Option<&Path>) -> std::process::Command {
+    let mut command = std::process::Command::new(python);
+    if let Some(folder) = extra {
+        let mut paths = vec![folder.to_path_buf()];
+        if let Some(old) = std::env::var_os("PYTHONPATH") {
+            paths.extend(std::env::split_paths(&old));
         }
-        found.push(base.join("bin/python"));
+        if let Ok(joined) = std::env::join_paths(paths) {
+            command.env("PYTHONPATH", joined);
+        }
     }
-    if let Ok(versions) = fs::read_dir(home.join(".pyenv/versions")) {
-        found.extend(versions.flatten().map(|entry| entry.path().join("bin/python")));
-    }
-    for folder in std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect::<Vec<_>>()).unwrap_or_default() {
-        found.push(folder.join("python3"));
-        found.push(folder.join("python"));
-    }
-    let mut seen = std::collections::HashSet::new();
-    found.into_iter().filter(|path| path.is_file() && seen.insert(fs::canonicalize(path).unwrap_or_else(|_| path.clone()))).collect()
+    command
 }
 
-/// True: this Python can import all the packages.
-fn imports(python: &Path, packages: &[String]) -> bool {
+/// Ok: this Python can import all the packages. Else the last line of the Python error.
+fn try_python(python: &Path, packages: &[String], extra: Option<&Path>) -> Result<(), String> {
     let script = if packages.is_empty() { "pass".to_string() } else { format!("import {}", packages.join(", ")) };
-    std::process::Command::new(python).arg("-c").arg(script).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|status| status.success())
+    let output = python_command(python, extra).arg("-c").arg(script).stdout(std::process::Stdio::null()).output().map_err(|error| format!("{}: {error}", python.display()))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let text = String::from_utf8_lossy(&output.stderr);
+    Err(text.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("").trim().to_string())
 }
 
-/// The start of the error when no Python can be found: the app then asks for a path (Store: a text field).
-pub const NEED_PYTHON: &str = "NEED_PYTHON:";
+/// A path that the user typed: `~` is the home folder; an environment folder means its bin/python.
+fn typed_path(typed: &str, home: &Path) -> PathBuf {
+    let typed = typed.trim().trim_matches(['"', '\'']);
+    match typed.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None if typed == "~" => home.to_path_buf(),
+        None => PathBuf::from(typed),
+    }
+}
 
 /// Store › Install of a plugin that is built on this computer (no release package). It looks for a Python that can
 /// import the packages of the plugin (or uses `python`, a path that the user typed), writes the plugin, imports it
 /// with the usual checks, and allows the folders that it reads.
 #[tauri::command(async)]
-pub fn store_install_local(app: AppHandle, id: String, python: Option<String>) -> Result<String, String> {
+pub fn store_install_local(app: AppHandle, id: String, python: String, code: Option<String>) -> Result<String, String> {
     let root = crate::plugin_host::plugins_root(&app)?;
     let source = bundled_source(&app, &id)?;
     let manifest: Value = serde_json::from_str(&fs::read_to_string(source.join("plugin.json")).map_err(|error| error.to_string())?).map_err(|error| error.to_string())?;
     let settings = manifest.get("python").cloned().unwrap_or(Value::Null);
     let packages: Vec<String> = settings.get("packages").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
     let home = app.path().home_dir().map_err(|error| error.to_string())?;
-    let python = match python.map(|typed| typed.trim().to_string()).filter(|typed| !typed.is_empty()) {
-        Some(typed) => {
-            let typed = match typed.strip_prefix("~/") {
-                Some(rest) => home.join(rest),
-                None => PathBuf::from(typed),
-            };
-            // A folder of an environment is also good: its bin/python.
-            let path = if typed.is_dir() { typed.join("bin/python") } else { typed };
-            if !path.is_file() {
-                return Err(format!("{NEED_PYTHON}There is no Python at {}.", path.display()));
-            }
-            if !imports(&path, &packages) {
-                return Err(format!("{NEED_PYTHON}The Python at {} cannot import {}.", path.display(), packages.join(", ")));
-            }
-            path
+    let typed = typed_path(&python, &home);
+    let python = if typed.is_dir() { typed.join("bin/python") } else { typed };
+    if !python.is_file() {
+        return Err(format!("There is no Python at {}.", python.display()));
+    }
+    let extra = code.map(|code| code.trim().to_string()).filter(|code| !code.is_empty()).map(|code| typed_path(&code, &home));
+    if let Some(folder) = &extra {
+        if !folder.is_dir() {
+            return Err(format!("There is no folder at {}.", folder.display()));
         }
-        None => all_pythons(&settings, &home).into_iter().find(|path| imports(path, &packages)).ok_or_else(|| format!("{NEED_PYTHON}No Python on this computer can import {}.", packages.join(", ")))?,
-    };
+    }
+    try_python(&python, &packages, extra.as_deref()).map_err(|error| format!("{} cannot import {}: {error}", python.display(), packages.join(", ")))?;
     let stage = app.path().app_cache_dir().map_err(|error| error.to_string())?.join("store-build");
     let _ = fs::remove_dir_all(&stage);
     let out = stage.join(&id);
-    build_python_plugin(&source, &python, &out)?;
+    build_python_plugin(&source, &python, extra.as_deref(), &out)?;
     let name = crate::plugin_install::import(&stage, &id, &root);
     let _ = fs::remove_dir_all(&stage);
     let name = name?;
@@ -387,17 +368,6 @@ pub fn store_install_local(app: AppHandle, id: String, python: Option<String>) -
     }
     crate::debug_log::write("plugin", &format!("store: built and installed {name} with {}.", python.display()));
     Ok(name)
-}
-
-/// The first Python on this computer that can import the packages of a plugin (Store: the Python field), or None.
-#[tauri::command(async)]
-pub fn store_find_python(app: AppHandle, id: String) -> Result<Option<String>, String> {
-    let source = bundled_source(&app, &id)?;
-    let manifest: Value = serde_json::from_str(&fs::read_to_string(source.join("plugin.json")).map_err(|error| error.to_string())?).map_err(|error| error.to_string())?;
-    let settings = manifest.get("python").cloned().unwrap_or(Value::Null);
-    let packages: Vec<String> = settings.get("packages").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
-    let home = app.path().home_dir().map_err(|error| error.to_string())?;
-    Ok(all_pythons(&settings, &home).into_iter().find(|path| imports(path, &packages)).map(|path| path.to_string_lossy().to_string()))
 }
 
 /// Store › Install › Browse…: a file of the computer (the path goes into the text field; the user can also paste one).
@@ -456,22 +426,13 @@ mod tests {
     }
 
     #[test]
-    fn python_places_use_the_variable_then_the_defaults() {
-        let settings = json!({ "env": "INSPOBOARD_TEST_NO_SUCH_VAR", "default": ["~/a/bin/python", "/b/bin/python"] });
-        let places = python_places(&settings, Path::new("/home/me"));
-        assert_eq!(places, vec![PathBuf::from("/home/me/a/bin/python"), PathBuf::from("/b/bin/python")]);
-    }
-
-    /// Builds the spike sort helper from its source with a Python of this computer (any python3: the package is
-    /// "json", which every Python has).
-    #[test]
     fn builds_a_python_plugin() {
         let Some(python) = ["/usr/bin/python3", "/usr/local/bin/python3", "/opt/homebrew/bin/python3"].into_iter().map(PathBuf::from).find(|path| path.is_file()) else { return };
         let source = tempfile::tempdir().unwrap();
         fs::write(source.path().join("main.py"), "print('hi')\n").unwrap();
         fs::write(source.path().join("plugin.json"), r#"{"protocol": 2, "id": "x", "title": "X", "version": "1", "exec": "run", "python": {"default": "~/p", "packages": ["json"]}}"#).unwrap();
         let out = tempfile::tempdir().unwrap();
-        build_python_plugin(source.path(), &python, out.path()).unwrap();
+        build_python_plugin(source.path(), &python, None, out.path()).unwrap();
         let run = fs::read_to_string(out.path().join("run")).unwrap();
         assert!(run.starts_with(&format!("#!{}\n", python.display())));
         let manifest: Value = serde_json::from_str(&fs::read_to_string(out.path().join("plugin.json")).unwrap()).unwrap();
@@ -494,24 +455,29 @@ mod tests {
         manifest["python"]["packages"] = json!(["json"]);
         fs::write(source.path().join("plugin.json"), manifest.to_string()).unwrap();
         let stage = tempfile::tempdir().unwrap();
-        build_python_plugin(source.path(), &python, &stage.path().join("spikesort-helper")).unwrap();
+        build_python_plugin(source.path(), &python, None, &stage.path().join("spikesort-helper")).unwrap();
         let root = tempfile::tempdir().unwrap();
         let name = crate::plugin_install::import(stage.path(), "spikesort-helper", root.path()).unwrap();
         assert_eq!(name, "spikesort-helper");
         assert!(crate::plugin_host::read_manifest(&root.path().join(&name)).is_ok());
     }
 
+    /// A package that only a code folder has (as with PYTHONPATH): found with the folder, and the plugin finds it too.
     #[test]
-    fn finds_the_pythons_of_conda_environments() {
-        let home = tempfile::tempdir().unwrap();
-        for env in ["miniforge3/envs/A", "miniconda3/envs/B", ".conda/envs/C"] {
-            let bin = home.path().join(env).join("bin");
-            fs::create_dir_all(&bin).unwrap();
-            fs::write(bin.join("python"), "").unwrap();
-        }
-        let found = all_pythons(&Value::Null, home.path());
-        for env in ["miniforge3/envs/A", "miniconda3/envs/B", ".conda/envs/C"] {
-            assert!(found.contains(&home.path().join(env).join("bin/python")), "{env}");
-        }
+    fn a_code_folder_is_on_the_python_path() {
+        let Some(python) = ["/usr/bin/python3", "/usr/local/bin/python3", "/opt/homebrew/bin/python3"].into_iter().map(PathBuf::from).find(|path| path.is_file()) else { return };
+        let code = tempfile::tempdir().unwrap();
+        fs::create_dir(code.path().join("onlyhere")).unwrap();
+        fs::write(code.path().join("onlyhere/__init__.py"), "").unwrap();
+        let packages = vec!["onlyhere".to_string()];
+        assert!(try_python(&python, &packages, None).unwrap_err().contains("onlyhere"));
+        try_python(&python, &packages, Some(code.path())).unwrap();
+        let source = tempfile::tempdir().unwrap();
+        fs::write(source.path().join("main.py"), "import onlyhere\nprint('ok')\n").unwrap();
+        fs::write(source.path().join("plugin.json"), r#"{"protocol": 2, "id": "x", "title": "X", "version": "1", "exec": "run", "python": {"packages": ["onlyhere"]}}"#).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        build_python_plugin(source.path(), &python, Some(code.path()), out.path()).unwrap();
+        let output = std::process::Command::new(out.path().join("run")).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "ok\n");
     }
 }

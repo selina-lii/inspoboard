@@ -1,7 +1,7 @@
 /* The Plugins window: the link bench look (half-transparent, blurred panel). */
 .plugin-manager-backdrop { position: fixed; inset: 0; z-index: 1100; /* above dialogs (Settings opens it), below tips */ display: grid; place-items: center; background: rgba(0, 0, 0, 0.18); }
 .plugin-manager {
-  width: min(780px, calc(100vw - 32px)); height: min(560px, calc(100vh - 48px)); display: flex; flex-direction: column;
+  width: min(780px, calc(100vw - 32px)); height: min(560px, calc(100vh - 48px)); display: flex; flex-direction: column; position: relative;
   font-size: 13px; color: var(--text); background: var(--bg-panel);
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border: 1px solid var(--border); border-radius: 12px;
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.35); overflow: hidden;
@@ -132,3 +132,6 @@
 .plugin-store-python { display: grid; gap: 6px; }
 .plugin-store-python-row { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
 .plugin-store-python-row input { flex: 1; min-width: 0; font: inherit; font-family: ui-monospace, monospace; font-size: 12px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
+.plugin-python-backdrop { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: rgba(0, 0, 0, 0.25); border-radius: 12px; }
+.plugin-python-window { width: min(520px, calc(100% - 32px)); display: grid; gap: 10px; padding: 16px; border-radius: 12px; background: var(--bg-panel); border: 1px solid var(--border); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35); }
+.plugin-python-field { display: grid; gap: 4px; font-size: 12px; }

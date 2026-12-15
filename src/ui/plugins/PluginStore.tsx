@@ -141,7 +141,7 @@ export function StoreView({
   store: PluginManagerHost["store"];
   busyId: string | null;
   onInstall(id: string): void;
-  onInstallLocal(id: string, python: string): void;
+  onInstallLocal(id: string): void;
   selected: string | null;
   onSelect(id: string | null): void;
   renderInstalled(plugin: Plugin): ReactNode;
@@ -205,13 +205,13 @@ export function StoreView({
         </button>
       );
     }
-    // Built on this computer: the card opens the page, where the Python field and Install are.
+    // Built on this computer: Install opens the Python window (PluginManager).
     if (status.kind === "build")
-      return card ? (
-        <button className="plugin-store-install" disabled={store === undefined} onClick={() => onSelect(entry.id)}>
+      return (
+        <button className="plugin-store-install" disabled={store === undefined || busyId !== null} onClick={() => onInstallLocal(entry.id)}>
           <Download size={12} /> {t("Install")}
         </button>
-      ) : null;
+      );
     if (status.kind === "no-release")
       return <span className="muted plugin-store-note">{t("Not in a release for this system yet.")}</span>;
     if (status.kind === "no-store") return null;
@@ -304,7 +304,6 @@ export function StoreView({
           <p className="plugin-store-page-text" translate="no">
             {entry.description || entry.summary}
           </p>
-          {status.kind === "build" && store !== undefined && <LocalInstall id={entry.id} store={store} busy={busyId === entry.id} onInstall={(python) => onInstallLocal(entry.id, python)} />}
           <div className="plugin-store-section">{t("What it can reach")}</div>
           <PluginPrivacy
             data={entry.data}
@@ -464,35 +463,3 @@ export function StoreView({
   );
 }
 
-/**
- * Install of a plugin that the app builds on this computer (the spike sort helper): the Python to use. The app fills
- * in the first Python that can import its packages; the user can paste another path, or Browse….
- */
-function LocalInstall({ id, store, busy, onInstall }: { id: string; store: NonNullable<PluginManagerHost["store"]>; busy: boolean; onInstall(python: string): void }) {
-  const [python, setPython] = useState("");
-  const [looking, setLooking] = useState(true);
-  useEffect(() => {
-    let live = true;
-    store
-      .findPython(id)
-      .then((found) => live && found !== null && setPython((typed) => (typed === "" ? found : typed)))
-      .catch(() => undefined)
-      .finally(() => live && setLooking(false));
-    return () => {
-      live = false;
-    };
-  }, [id, store]);
-  return (
-    <div className="plugin-store-python">
-      <div className="plugin-store-section">{t("Python with NeuroPy")}</div>
-      <div className="plugin-store-python-row">
-        <input value={python} placeholder={looking ? t("Looking for a Python with NeuroPy…") : t("Paste the path of its Python, or of its environment folder.")} spellCheck={false} onChange={(event) => setPython(event.target.value)} onKeyDown={(event) => event.key === "Enter" && python.trim() !== "" && onInstall(python)} />
-        <button onClick={() => void store.pickFile().then((path) => path !== null && setPython(path))}>{t("Browse…")}</button>
-        <button className="plugin-store-install" disabled={python.trim() === "" || busy} onClick={() => onInstall(python)}>
-          {busy ? <LoaderCircle size={12} className="spin" /> : <Download size={12} />} {t("Install")}
-        </button>
-      </div>
-      {!looking && python === "" && <div className="muted">{t("No Python on this computer can import NeuroPy. Paste the path of the Python of your NeuroPy environment.")}</div>}
-    </div>
-  );
-}

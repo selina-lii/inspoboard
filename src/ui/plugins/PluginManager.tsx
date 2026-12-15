@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { PluginCandidate, PluginCheck, PluginInspection } from "../../io/backend";
 import { t, translate } from "../i18n/i18n";
+import type { PluginManagerHost } from "../../io/backend";
 import { pluginIcon } from "./PluginMenu";
 import { InstalledPrivacy, StoreView } from "./PluginStore";
 import { toggleToolPanel } from "./tools/ToolPanels";
@@ -175,20 +176,16 @@ export function PluginManager({ startImport, startPlugin, onClose }: { startImpo
     }
   };
 
-  /** Store › Install of a plugin without a release package: the app builds it on this computer with `python`. */
-  const installLocal = async (id: string, python: string) => {
-    if (manager.store === undefined) return;
-    setError(null);
-    setDownloading(id);
-    try {
-      const name = await manager.store.installLocal(id, python);
-      await plugins.reload();
-      setSelected(name);
-    } catch (problem) {
-      setError(translate(String(problem).replace(/^Error: /, "")).replace(/^NEED_PYTHON:/, ""));
-    } finally {
-      setDownloading(null);
-    }
+  /**
+   * Store › Install of a plugin without a release package (the spike sort helper): a window that first looks for a
+   * Python that can import its packages and tries it, then lets the user type a Python (and a code folder, as in
+   * PYTHONPATH) and try again, until the install works or the user cancels.
+   */
+  const [pythonWindow, setPythonWindow] = useState<{ id: string } | null>(null);
+  const installed = async (name: string) => {
+    setPythonWindow(null);
+    await plugins.reload();
+    setSelected(name);
   };
 
   const install = async () => {
@@ -257,7 +254,7 @@ export function PluginManager({ startImport, startPlugin, onClose }: { startImpo
             store={manager.store}
             busyId={downloading}
             onInstall={(id) => void installFromStore(id)}
-            onInstallLocal={(id, python) => void installLocal(id, python)}
+            onInstallLocal={(id) => setPythonWindow({ id })}
             selected={selected}
             onSelect={setSelected}
             renderInstalled={(plugin) => (
@@ -267,6 +264,7 @@ export function PluginManager({ startImport, startPlugin, onClose }: { startImpo
             )}
           />
         )}
+        {pythonWindow !== null && manager.store !== undefined && <PythonWindow id={pythonWindow.id} store={manager.store} onDone={(name) => void installed(name)} onCancel={() => setPythonWindow(null)} />}
         {error !== null && <div className="plugin-error plugin-manager-message">{error}</div>}
         <div className="plugin-manager-foot muted" title={plugins.folder ?? undefined}>
           <FolderOpen size={12} /> {plugins.folder ?? t("No plugins folder")}
@@ -465,6 +463,71 @@ function ImportView({ importing, onChoose, onCancel, onInstall }: { importing: I
           {importing.busy ? <LoaderCircle size={13} className="spin" /> : null}
           {internet ? t("I trust it: install") : candidate.replaces !== null ? t("Replace") : t("Install")}
         </button>
+      </div>
+    </div>
+  );
+}
+
+/** The Python window of Store › Install (see PluginManager): the user gives the Python path; try until it works. */
+function PythonWindow({ id, store, onDone, onCancel }: { id: string; store: NonNullable<PluginManagerHost["store"]>; onDone(name: string): void; onCancel(): void }) {
+  const [python, setPython] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState<"install" | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const tryInstall = useCallback(
+    async (path: string, folder: string) => {
+      setBusy("install");
+      setProblem(null);
+      try {
+        onDone(await store.installLocal(id, path, folder.trim() === "" ? undefined : folder));
+      } catch (error) {
+        setProblem(translate(String(error).replace(/^Error: /, "")));
+        setBusy(null);
+      }
+    },
+    [id, store, onDone],
+  );
+
+  const browse = async (set: (path: string) => void) => {
+    const path = await store.pickFile();
+    if (path !== null) set(path);
+  };
+  const ready = python.trim() !== "" && busy === null;
+  return (
+    <div className="plugin-python-backdrop" onMouseDown={(event) => event.target === event.currentTarget && busy === null && onCancel()}>
+      <div className="plugin-python-window" role="dialog" aria-label={t("Python with NeuroPy")}>
+        <div className="plugin-manager-details-title">{t("Python with NeuroPy")}</div>
+        <div className="muted">{t("The spike sort helper runs with the Python of your NeuroPy environment.")}</div>
+        <label className="plugin-python-field">
+          <span>{t("Python")}</span>
+          <div className="plugin-store-python-row">
+            <input value={python} autoFocus placeholder="~/miniforge3/envs/NeuroPy2/bin/python" spellCheck={false} disabled={busy !== null} onChange={(event) => setPython(event.target.value)} onKeyDown={(event) => event.key === "Enter" && ready && void tryInstall(python, code)} />
+            <button disabled={busy !== null} onClick={() => void browse(setPython)}>
+              {t("Browse…")}
+            </button>
+          </div>
+        </label>
+        <label className="plugin-python-field">
+          <span>{t("NeuroPy code folder (only if NeuroPy is not installed in that Python: the folder for PYTHONPATH)")}</span>
+          <div className="plugin-store-python-row">
+            <input value={code} placeholder="~/NeuroPy" spellCheck={false} disabled={busy !== null} onChange={(event) => setCode(event.target.value)} onKeyDown={(event) => event.key === "Enter" && ready && void tryInstall(python, code)} />
+          </div>
+        </label>
+        {busy === "install" && (
+          <div className="muted">
+            <LoaderCircle size={12} className="spin" /> {t("Installing…")}
+          </div>
+        )}
+        {problem !== null && <div className="plugin-error">{problem}</div>}
+        <div className="plugin-manager-buttons end">
+          <button disabled={busy === "install"} onClick={onCancel}>
+            {t("Cancel")}
+          </button>
+          <button className="primary" disabled={!ready} onClick={() => void tryInstall(python, code)}>
+            {problem === null ? t("Install") : t("Try again")}
+          </button>
+        </div>
       </div>
     </div>
   );

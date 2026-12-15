@@ -316,11 +316,9 @@ export type PluginManagerHost = {
     setup(): Promise<string>;
     download(id: string): Promise<{ path: string; inspection: PluginInspection }>;
     /** Builds a plugin that has no release package on this computer (it finds its Python) and installs it. */
-    installLocal(id: string, python?: string): Promise<string>;
+    installLocal(id: string, python: string, code?: string): Promise<string>;
     /** A file dialog (Browse…): the chosen path, or null. */
     pickFile(): Promise<string | null>;
-    /** The first Python on this computer that can import the packages of the plugin, or null. */
-    findPython(id: string): Promise<string | null>;
   };
 };
 
@@ -388,9 +386,8 @@ export const tauriPlugins: PluginHost = {
       list: () => invoke<StoreList>("store_list"),
       setup: () => invoke<string>("store_setup"),
       download: (id) => invoke<{ path: string; inspection: PluginInspection }>("store_download", { id }),
-      installLocal: (id, python) => invoke<string>("store_install_local", { id, python: python ?? null }),
+      installLocal: (id, python, code) => invoke<string>("store_install_local", { id, python, code: code ?? null }),
       pickFile: () => invoke<string | null>("store_pick_file"),
-      findPython: (id) => invoke<string | null>("store_find_python", { id }),
     },
   },
 };

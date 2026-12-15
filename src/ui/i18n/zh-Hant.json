@@ -1769,12 +1769,13 @@
   "The answer of the Python is not JSON: {0}": "Python 的回答不是 JSON：{0}",
   "Choose the Python of your NeuroPy environment (…/envs/<name>/bin/python)": "選擇你的 NeuroPy 環境的 Python（…/envs/<名稱>/bin/python）",
   "No Python chosen: the plugin is not installed.": "沒有選擇 Python：插件未安裝。",
-  "Paste the path of its Python, or of its environment folder.": "粘貼它的 Python 路徑，或它的環境文件夾。",
   "Browse…": "瀏覽…",
-  "{0}There is no Python at {1}.": "{0}{1} 沒有 Python。",
-  "{0}The Python at {1} cannot import {2}.": "{0}{1} 的 Python 無法載入 {2}。",
-  "{0}No Python on this computer can import {1}.": "{0}這台電腦上沒有能載入 {1} 的 Python。",
   "Python with NeuroPy": "裝有 NeuroPy 的 Python",
-  "Looking for a Python with NeuroPy…": "正在尋找裝有 NeuroPy 的 Python…",
-  "No Python on this computer can import NeuroPy. Paste the path of the Python of your NeuroPy environment.": "這台電腦上沒有能載入 NeuroPy 的 Python。請粘貼你的 NeuroPy 環境的 Python 路徑。"
+  "The spike sort helper runs with the Python of your NeuroPy environment.": "Spike sort helper 使用你的 NeuroPy 環境的 Python 運行。",
+  "Python": "Python",
+  "NeuroPy code folder (only if NeuroPy is not installed in that Python: the folder for PYTHONPATH)": "NeuroPy 代碼文件夾（僅當該 Python 未安裝 NeuroPy 時：PYTHONPATH 的文件夾）",
+  "Installing…": "正在安裝…",
+  "There is no Python at {0}.": "{0} 沒有 Python。",
+  "There is no folder at {0}.": "{0} 沒有文件夾。",
+  "{0} cannot import {1}: {2}": "{0} 無法載入 {1}：{2}"
 }
