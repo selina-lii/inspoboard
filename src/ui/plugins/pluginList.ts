@@ -95,10 +95,10 @@ export function entryOf(plugin: InstalledPlugin): CatalogEntry {
 }
 
 export function stateOf(entry: CatalogEntry, installed: InstalledPlugin | undefined, releases: StoreList | null): PluginState {
+  if (entry.local === true) return installed !== undefined ? { kind: "installed" } : { kind: "build" };
   const item = releases?.items.find((one) => one.id === entry.id);
   if (installed !== undefined) return item !== undefined && compareVersions(item.version, installed.version) > 0 ? { kind: "update", item } : { kind: "installed" };
   if (item !== undefined) return { kind: "install", item };
-  if (entry.local === true) return { kind: "build" };
   if (releases === null || !releases.gate) return { kind: "no-store" };
   return { kind: "no-release" };
 }

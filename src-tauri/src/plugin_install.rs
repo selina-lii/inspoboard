@@ -592,7 +592,10 @@ pub fn uninstall(root: &Path, name: &str) -> Result<(), String> {
     if !folder.join(MANIFEST_FILE).is_file() {
         return Err(format!("{} is not a plugin folder.", folder.display()));
     }
-    trash::delete(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    // A broken copy must go too: when the system has no Trash for this folder, the plugin files are deleted.
+    if trash::delete(&folder).is_err() {
+        fs::remove_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    }
     let mut state = read_state(root);
     state.installed.remove(name);
     state.disabled.retain(|other| other != name);

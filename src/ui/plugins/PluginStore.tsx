@@ -195,6 +195,13 @@ export function StoreView({
     const busy = busyId === entry.id;
     // A card shows only buttons; the notes are on the plugin page.
     if (card && status.kind === "no-release") return null;
+    // Built on this computer: Install opens the Python window (PluginManager).
+    if (status.kind === "build")
+      return (
+        <button className="plugin-store-install" disabled={busyId !== null} onClick={() => onInstallLocal(entry.id)}>
+          <Download size={12} /> {t("Install")}
+        </button>
+      );
     if (status.kind === "installed") {
       return (
         <button
@@ -205,13 +212,6 @@ export function StoreView({
         </button>
       );
     }
-    // Built on this computer: Install opens the Python window (PluginManager).
-    if (status.kind === "build")
-      return (
-        <button className="plugin-store-install" disabled={store === undefined || busyId !== null} onClick={() => onInstallLocal(entry.id)}>
-          <Download size={12} /> {t("Install")}
-        </button>
-      );
     if (status.kind === "no-release")
       return <span className="muted plugin-store-note">{t("Not in a release for this system yet.")}</span>;
     if (status.kind === "no-store") return null;
